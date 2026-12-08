@@ -1,61 +1,147 @@
-# Demo Devices Template
+# Sherbrooke transit (STS)
 
-This is the user documentation of the integration. Gladys re-hosts this file
-and shows a permanent **Documentation** link to it in the Configuration screen
-(in the user's language, with English as the fallback) — it is when
-configuring that the user needs it most. Keep the short onboarding hints in
-the `section` blocks of the manifest `config_schema`; put the long
-step-by-step (screenshots, troubleshooting…) here.
+The **next departures** of the Société de transport de Sherbrooke (STS) buses
+and the **disruptions** announced at your stops, in Gladys.
 
-## What you get
+Unofficial integration: not affiliated with, nor endorsed by, the STS. "STS"
+and "Société de transport de Sherbrooke" are trademarks of the Société de
+transport de Sherbrooke. The integration has never been tested in a real
+Gladys: its tests run against fake servers built from the GTFS-Realtime
+documentation and the shape of the public STS feed (synthetic data).
 
-Six demo devices show up after installation: a weather station (real data
-from Open-Meteo), a switch, a dimmable light, a smart plug with power
-metering, a motion sensor and a camera.
+## Get started in 3 steps
 
-## Configuration
+No technical knowledge needed, and no account: there is **nothing to create,
+no key**.
 
-1. Open the **Configuration** tab of the integration.
-2. Set the **latitude** and **longitude** the demo weather station should
-   observe (they default to Paris), and pick your temperature unit.
-   The **refresh interval** sets how often the weather station and the
-   plug's power are read: every 5 minutes by default, every minute at most.
-3. Save: the devices appear in the **Discovery** tab, ready to be added.
+1. **Check your house address in Gladys**: _Settings → Houses_. The house must
+   have a position on the map. The integration uses it to find the stops near
+   your home. The position stays in your Gladys.
+2. **Install the integration** from the integration catalog, and accept the
+   access to the house position. Open its configuration page and click
+   **Save**, without filling anything.
+3. Open the **Discover** tab of the integration. The 3 stops closest to your
+   home are offered there, with their name and the direction of their routes,
+   e.g. "STS – King / Wellington (14 → Université de Sherbrooke, 3 → Carrefour
+   de l'Estrie, …)". Click **Add** on each one you want.
 
-The **Prefer the local connection** toggle drives the demo plug: it reports
-the channel it actually uses as a badge (local or cloud), with an orange dot
-when it runs degraded (local refused, cloud fallback).
+That's it. Each stop now gives its **next departures** and the
+**disruptions** the STS announces there.
 
-## Actions
+The message at the top of the configuration page tells what to do next, e.g.
+"Ready: 3 stops to add. Open the Discover tab…".
 
-- **Test the weather provider** — performs a live request to Open-Meteo and
-  shows the current temperature and humidity under the button.
-- **Identify a device** — pick one of your devices in the list and it will
-  signal itself (the demo light "blinks" in the logs).
+Device names start with **STS –**. You can rename them freely in Gladys.
+
+### Show the departures on the dashboard
+
+1. Open the dashboard and click **Edit**.
+2. Add a widget and pick **STS departures**.
+3. Choose the stop, then save.
+
+The departures are **scheduled times**, marked with a **~**: "~12 min" means
+"scheduled in 12 minutes".
+
+## What about real time?
+
+The STS publishes a real-time departures feed, but it has been **empty and
+frozen since December 8, 2025** (checked December 8, 2026). The departures
+therefore come from the STS **timetable**, through Transitous, a free
+community service, read every 2 minutes at most.
+
+The **disruptions** are live: the STS publishes its notices ("stop 552 will
+not be served tonight") in an open feed, read every 5 minutes at most for all
+your stops at once.
+
+## Watch other stops (work, school…)
+
+For a stop far from home:
+
+1. At the bottom of the configuration page, click **Find a stop**. Type a
+   street name or the stop number, e.g. "Wellington" or "Belvédère".
+2. The answer lists the stops with their number and the direction of their
+   routes, e.g. `5100 — King / Wellington (14 → Université de Sherbrooke, …)`.
+3. Copy the number (`5100`) into **Stops**, save, then add the stop in the
+   **Discover** tab.
+
+The number is the one written on every STS stop sign.
+
+### Going further
+
+The **Stops** field takes several numbers separated by commas, a route filter
+after `@` and a name after `:`.
+
+| Entry               | Meaning                                     |
+| ------------------- | ------------------------------------------- |
+| `5100`              | every route calling at stop 5100            |
+| `552@7`             | route 7 only                                |
+| `5100@1\|7`         | routes 1 and 7                              |
+| `552@7:Bus to work` | route 7, shown under the name "Bus to work" |
+
+With a route filter, the device only shows the disruptions of those routes at
+that stop.
+
+## What each device holds
+
+- **Next departure**, **Departure 2**…: minutes to wait. 999 means no
+  departure is scheduled in the timetable read.
+- **Next departure route**…: the route number ("7", "X800").
+- **Next departures**: a summary, e.g. `1 ~3 min · 7 ~11 min`.
+- **Alerts**: "Normal", "Disrupted" (stop not served, reduced service,
+  significant delays) or "Notice" (detour, stop moved, other notice).
+- **Alert message**: the STS text (often in French only), empty when all is
+  normal.
+
+When the disruptions feed does not answer, is unreadable, or has not moved for
+more than 24 hours, these two values are **not updated**: they keep their last
+known value rather than show "Normal" without knowing. The departures keep
+being read.
 
 ## Scenes
 
-The integration adds its own cards to the scene editor (Gladys 5.1 or
-later), under the **Integrations** category:
+**Trigger:** **Departure approaching**: a departure is less than 1, 2, 3, 5,
+10 or 15 minutes away. Example: "when the 7 is 5 minutes away, turn on the
+entrance light".
 
-- **Motion detected** (trigger) — starts the scene when a demo motion sensor
-  sees something move. Optionally pick the sensor and what moved (person,
-  animal); left empty, any detection matches. The following actions can
-  read what moved with `{{triggerEvent.data.target}}`.
-- **Identify a device** (action) — makes the chosen device signal itself.
-  It returns whether the device could signal itself, so the following
-  actions can depend on it.
+**Action:** **Read the next departures**: e.g. a message every morning "Your 7
+leaves in {{minutes}} minutes".
 
-## Dashboard
-
-Add the **Demo status** widget to a dashboard: it shows the live
-temperature of the weather station and the power of the office plug, the
-connection the plug currently uses (orange when degraded) and the observed
-location. Its **Identify the light** button makes the demo light signal
-itself.
+To react to a disruption, use a condition on the device's **Alerts** value.
 
 ## Troubleshooting
 
-The integration logs everything it does: check the integration logs from the
-Gladys UI (or `docker logs` on the host) with `LOG_LEVEL=debug` for the full
-detail.
+| Message or symptom                           | What to do                                                                                          |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| "set the address of your house"              | _Settings → Houses_: place the house on the map, then save the integration configuration again.     |
+| "Gladys did not share your house's position" | Reinstall the integration and accept the access to the position, or type stop numbers.              |
+| Nothing in the Discover tab                  | Read the message of the configuration page: it says what is missing.                                |
+| "Stop … is not in the stop list"             | Check the number on the sign. A brand-new stop comes with the next version of the integration.      |
+| A stop stays at 999                          | No departure scheduled (at night), or a route filter matching none of the routes of the stop.       |
+| The disruptions no longer change             | The STS feed does not answer or is frozen: the integration logs say so. Departures stay up to date. |
+
+## Rate and limits
+
+- Timetable (Transitous): one request per stop and refresh interval, every 2
+  minutes at most per stop (a "Read the next departures" scene action also
+  reads when it runs).
+- Disruptions (STS): one request for every stop, every 5 minutes at most, and
+  an "unchanged" answer downloads nothing again.
+- When a server refuses (too many requests, outage), the integration waits
+  before asking again: at least what the server asks, first 1 minute, then
+  twice as long after each refusal, 6 hours at most. One stop failing at
+  Transitous does not pause the others.
+
+## Privacy, data and licences
+
+- The house position is only used to look for the nearby stops, in the stop
+  list shipped with the integration: it is sent nowhere.
+- Stop list and disruption notices: open data of the Société de transport de
+  Sherbrooke, data set "Transport en commun" on
+  [Données Québec](https://www.donneesquebec.ca/recherche/dataset/transport-sts),
+  licence [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The stop
+  list is derived from the GTFS (only the number, name and position of the
+  stops are kept).
+- Departures: [Transitous](https://transitous.org/sources/), a free community
+  service, from the STS timetables.
+- No STS logo: the STS publishes no logo for third-party use (see `TODO.md`).
+- Integration code: Apache 2.0 licence.

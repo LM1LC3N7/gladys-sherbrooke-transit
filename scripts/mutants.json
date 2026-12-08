@@ -1,0 +1,164 @@
+[
+  {
+    "name": "alerts read faster than the interval",
+    "file": "src/api/stopAlerts.js",
+    "from": "if (cache && now - cache.at < ALERTS_MIN_INTERVAL_MS) return cache;",
+    "to": ""
+  },
+  {
+    "name": "stale alerts feed published",
+    "file": "src/api/stopAlerts.js",
+    "from": "if (feed.timestamp !== undefined && nowSeconds - feed.timestamp > ALERTS_STALE_SECONDS) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "empty alerts body accepted",
+    "file": "src/api/stopAlerts.js",
+    "from": "if (body.length === 0) throw new GtfsRealtimeDecodeError('empty feed');",
+    "to": ""
+  },
+  {
+    "name": "429 does not pause the alerts",
+    "file": "src/api/stopAlerts.js",
+    "from": "if (response.status === 429 || response.status >= 500) {",
+    "to": "if (response.status >= 500) {"
+  },
+  {
+    "name": "Retry-After ignored",
+    "file": "src/api/backoff.js",
+    "from": "Math.max(grown, retryAfter ?? 0, MIN_PAUSE_MS)",
+    "to": "Math.max(grown, MIN_PAUSE_MS)"
+  },
+  {
+    "name": "pause not capped",
+    "file": "src/api/backoff.js",
+    "from": "Math.min(MAX_PAUSE_MS, ",
+    "to": "Math.min(Infinity, "
+  },
+  {
+    "name": "pause not growing",
+    "file": "src/api/backoff.js",
+    "from": "MIN_PAUSE_MS * 2 ** Math.min(failures - 1, 20)",
+    "to": "MIN_PAUSE_MS"
+  },
+  {
+    "name": "paused feed without the last good read",
+    "file": "src/api/stopAlerts.js",
+    "from": "    if (cache) return cache;\n    throw new StopAlertsError",
+    "to": "    throw new StopAlertsError"
+  },
+  {
+    "name": "alerts pause not checked",
+    "file": "src/api/stopAlerts.js",
+    "from": "  const left = pauses.remaining(FEED_KEY);\n  if (left > 0) {",
+    "to": "  const left = pauses.remaining(FEED_KEY);\n  if (false) {"
+  },
+  {
+    "name": "no If-None-Match",
+    "file": "src/api/stopAlerts.js",
+    "from": "if (cache?.etag) headers['If-None-Match'] = cache.etag;",
+    "to": ""
+  },
+  {
+    "name": "304 not handled",
+    "file": "src/api/stopAlerts.js",
+    "from": "if (response.status === 304 && cache) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "concurrent askers not shared",
+    "file": "src/api/stopAlerts.js",
+    "from": "  if (inFlight) return inFlight;\n",
+    "to": ""
+  },
+  {
+    "name": "Transitous 429 pauses one stop only",
+    "file": "src/api/transitous.js",
+    "from": "pauses.fail(RATE_LIMIT_KEY, retryAfterMs(response));",
+    "to": "pauses.fail(path, retryAfterMs(response));"
+  },
+  {
+    "name": "Transitous 5xx pauses everything",
+    "file": "src/api/transitous.js",
+    "from": "pauses.fail(path, retryAfterMs(response));\n    }",
+    "to": "pauses.fail(RATE_LIMIT_KEY, retryAfterMs(response));\n    }"
+  },
+  {
+    "name": "Transitous pause not checked",
+    "file": "src/api/transitous.js",
+    "from": "  if (left > 0) {\n    throw new TransitousError",
+    "to": "  if (false) {\n    throw new TransitousError"
+  },
+  {
+    "name": "declared length not checked",
+    "file": "src/api/http.js",
+    "from": "if (Number.isFinite(declared) && declared > maxBytes) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "streamed length not checked",
+    "file": "src/api/http.js",
+    "from": "    if (size > maxBytes) {",
+    "to": "    if (false) {"
+  },
+  {
+    "name": "Retry-After date read against the local clock",
+    "file": "src/api/http.js",
+    "from": "return Math.max(0, until - serverNow);",
+    "to": "return Math.max(0, until - Date.now());"
+  },
+  {
+    "name": "unknown alerts published as normal",
+    "file": "src/devices/stop.js",
+    "from": "        logger.debug(`Stop ${platformId}: alerts unknown (${err.message})`);\n        return null;",
+    "to": "        return { status: 'normal', count: 0, message: '' };"
+  },
+  {
+    "name": "alerts dropped when the board fails",
+    "file": "src/devices/stop.js",
+    "from": "        const updates = changedStates(alertStates);\n        if (updates.length > 0) {\n          await publishDeviceStates(gladys, ids.device, updates);\n        }\n        throw board.reason;",
+    "to": "        throw board.reason;"
+  },
+  {
+    "name": "route filter ignored for stop alerts",
+    "file": "src/api/stopAlerts.js",
+    "from": "return !route || !filtered || routes.has(route);",
+    "to": "return true;"
+  },
+  {
+    "name": "inactive alerts counted",
+    "file": "src/api/stopAlerts.js",
+    "from": "    if (!isActive(alert, nowSeconds)) continue;\n",
+    "to": ""
+  },
+  {
+    "name": "message not bounded",
+    "file": "src/api/stopAlerts.js",
+    "from": "if (message.length > MESSAGE_MAX_LENGTH) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "getConfig failure not retried",
+    "file": "src/configLoader.js",
+    "from": "      timer = setTimer(() => {",
+    "to": "      if (true) return;\n      timer = setTimer(() => {"
+  },
+  {
+    "name": "retry delay not growing",
+    "file": "src/configLoader.js",
+    "from": "Math.min(delay * 2, MAX_RETRY_MS)",
+    "to": "delay"
+  },
+  {
+    "name": "answer of an older connection kept",
+    "file": "src/configLoader.js",
+    "from": "    if (current !== generation) return;\n    await onConfig(raw);",
+    "to": "    await onConfig(raw);"
+  },
+  {
+    "name": "stop leaves the retry pending",
+    "file": "src/configLoader.js",
+    "from": "    if (timer) clearTimer(timer);",
+    "to": ""
+  }
+]

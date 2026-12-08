@@ -1,0 +1,26 @@
+Gladys Sherbrooke transit (STS)
+Copyright 2026 the gladys-sherbrooke-transit contributors
+
+This product includes software adapted from:
+
+  - gladys-transport-commun-lyonnais (https://github.com/prohand/gladys-transport-commun-lyonnais),
+    licensed under the Apache License 2.0: src/devices/pollSchedule.js,
+    stateCache.js, readings.js, featureRange.js, publish.js, refreshLoop.js,
+    and the structure of index.js, src/devices/index.js, src/scenes/ and
+    src/widgets/.
+  - integration-template-js (https://github.com/GladysAssistant/integration-template-js),
+    licensed under the Apache License 2.0: the GitHub workflows, the release
+    script, the Dockerfile and the lint configuration.
+  - gladys-stm, gladys-rtc-quebec and their sister integrations
+    (https://github.com/LM1LC3N7/gladys-stm), licensed under the Apache
+    License 2.0: the rest of the code.
+
+This product includes data derived from the static GTFS of the Société de
+transport de Sherbrooke (gtfs/stops.json, gtfs/routes.json: stop codes,
+names, positions and route names), published on Données Québec
+(https://www.donneesquebec.ca/recherche/dataset/transport-sts) under the
+Creative Commons Attribution 4.0 International licence
+(https://creativecommons.org/licenses/by/4.0/). Source: Société de transport
+de Sherbrooke. The data was reduced to these fields; no other change.
+
+See THIRD_PARTY_NOTICES.md for the data sources read at run time.

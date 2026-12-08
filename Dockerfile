@@ -22,7 +22,11 @@ RUN npm ci --omit=dev || npm install --omit=dev
 # Then the integration code.
 COPY index.js ./
 COPY src ./src
+COPY gtfs ./gtfs
 COPY gladys-assistant-integration.json ./
+# The licence and the notices travel with the image (Apache-2.0 section 4,
+# CC BY 4.0 attribution of the stop table).
+COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md ./
 
 # The only writable location allowed at runtime. Docker creates a new volume
 # with the owner of the image's /data, so it must belong to `node`, and before
