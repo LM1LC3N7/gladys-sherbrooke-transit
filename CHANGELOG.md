@@ -10,6 +10,8 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-08
+
 ### Added
 
 - One device per STS bus stop: the next departures from the STS timetable
@@ -29,3 +31,6 @@ the notes of the version's GitHub Release.
   for at least its `Retry-After`, from one minute doubling to six hours.
 - A configuration that Gladys fails to hand over at connection is asked again,
   10 s doubling to 5 minutes, with a status line that says so.
+
+[Unreleased]: https://github.com/LM1LC3N7/gladys-sherbrooke-transit/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/LM1LC3N7/gladys-sherbrooke-transit/releases/tag/v0.1.1
