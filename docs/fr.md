@@ -107,9 +107,10 @@ passages continuent d'être lus.
 Quand l'horaire ne peut pas être lu trois fois de suite (ou pendant 5 minutes),
 l'arrêt affiche 999, aucune ligne et « Horaire indisponible », et la page de
 configuration dit pourquoi, jusqu'à la prochaine bonne lecture. Un horaire vide
-est cru la nuit, mais pas quand l'arrêt n'a eu aucun passage depuis 36 heures,
-ni après le dernier jour de l'horaire STS connu de l'intégration : les passages
-sont alors inconnus, pas « aucun passage ».
+est vérifié en redemandant à Transitous les passages de midi le jour de service
+suivant : s'il y en a, c'est la nuit (ou le week-end d'une ligne de semaine) et
+l'arrêt affiche « aucun passage » ; vide aussi, les passages sont inconnus, pas
+« aucun passage ».
 
 ## Scènes
 

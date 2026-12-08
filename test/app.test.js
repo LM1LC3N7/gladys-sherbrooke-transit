@@ -238,6 +238,24 @@ test('the shutdown stops the loop and the pending getConfig try', async () => {
   assert.equal(timers.pending.size, 0);
 });
 
+test('after the shutdown, an outage no longer reports the status (M3)', async () => {
+  const gladys = wiredGladys();
+  feeds();
+  createApp({ gladys, logger: silent, timers: manualTimers() });
+  await gladys.handlers.events.connected();
+  await settle();
+  // Before: a device entering an outage reports the status line again.
+  let count = gladys.connectionStatuses.length;
+  for (let i = 0; i < 3; i += 1) recordReadFailure('before', null);
+  await settle();
+  assert.equal(gladys.connectionStatuses.length, count + 1);
+  await gladys.handlers.shutdown('SIGTERM');
+  count = gladys.connectionStatuses.length;
+  for (let i = 0; i < 3; i += 1) recordReadFailure('after', null);
+  await settle();
+  assert.equal(gladys.connectionStatuses.length, count, 'nothing reported after the shutdown');
+});
+
 test('a changed configuration drops every cache and restarts the loop', async () => {
   const gladys = wiredGladys();
   const calls = feeds();

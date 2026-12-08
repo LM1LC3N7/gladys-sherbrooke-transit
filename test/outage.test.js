@@ -1,7 +1,7 @@
 // -----------------------------------------------------------------------------
 // What a stop shows when a source goes wrong (review r1, I1, I2, I5, M1, M2,
-// M3, M5, M6): an empty Transitous board that cannot be the night is an
-// error, a source that keeps failing leaves "Horaire indisponible" / 999 on
+// M3, M5, M6; review r2, I6, M8, M2', M3'): an empty Transitous board whose
+// probe at noon of the next service day is empty too is an error, a source that keeps failing leaves "Horaire indisponible" / 999 on
 // screen and says so in the status line, alerts that stay unknown read
 // "Inconnu", and the reads are scheduled on the monotonic clock.
 // The monotonic clock is a counter the tests move: no real waiting.
@@ -48,7 +48,8 @@ import {
   clearTransitousCache,
   clearTransitousPauses,
   describeStop,
-  EMPTY_MAX_MS,
+  NIGHT_BELIEVED_MS,
+  nextServiceNoon,
   FILTERED_COUNT,
   scheduledDepartures,
   serviceDay,
@@ -59,6 +60,7 @@ import {
   TransitousError,
 } from '../src/api/transitous.js';
 import { describeStatus } from '../src/status.js';
+import { NETWORK } from '../src/network.js';
 import { lastServiceDay } from '../scripts/update-stops.mjs';
 
 const STOP_ID = 'transit-stop:5100';
@@ -134,44 +136,177 @@ test('a body without a stopTimes list is an error, not an empty board', async ()
   }
 });
 
-test('an empty board is the night, until 36 hours without any departure', async () => {
-  const now = Date.now();
-  let entries = [];
-  stubFetch({ '/v5/stoptimes': () => stopTimesPayload(now, entries) });
-  assert.deepEqual(await scheduledDepartures({ id: '5100', routes: [] }, { now }), []);
-  advance(EMPTY_MAX_MS - 1);
+// A fake Transitous that honours `time` (review r2, I6, M8): the departures of
+// `schedule` (ms) at or after `time` (default: `clock()`), within `horizonMs`
+// of it — MOTIS has no such horizon (it walks to the end of its timetable),
+// the fake keeps one to show that a limited search still passes a weekend.
+function motis(schedule, { clock = Date.now, horizonMs = Infinity } = {}) {
+  const requests = [];
+  const route = (href) => {
+    const url = new URL(href);
+    const time = url.searchParams.get('time');
+    requests.push(time);
+    const from = time === null ? clock() : Date.parse(time);
+    const n = Number(url.searchParams.get('n'));
+    const times = schedule.filter((at) => at >= from && at - from <= horizonMs).slice(0, n);
+    return {
+      stopTimes: times.map((at, index) => ({
+        place: {
+          stopId: `${NETWORK.transitousPrefix}5100`,
+          departure: new Date(at).toISOString(),
+          scheduledDeparture: new Date(at).toISOString(),
+        },
+        headsign: 'Carrefour Estrie',
+        tripId: `T${at}_${index}`,
+        routeId: `${NETWORK.transitousPrefix}1`,
+        routeShortName: '1',
+      })),
+    };
+  };
+  return { route, requests };
+}
+
+// Sherbrooke in December is UTC-5.
+const local = (day, hours, minutes = 0) => Date.UTC(2026, 11, day, hours + 5, minutes);
+
+test('an empty board is the night when Transitous has departures at noon the next service day', async () => {
+  // Wednesday 16 December, 01:00 local: the service day of the 15th.
+  const now = local(16, 1);
+  const requests = [];
+  let probeAnswer = [local(16, 12, 10)];
+  stubFetch({
+    '/v5/stoptimes': (href) => {
+      const time = new URL(href).searchParams.get('time');
+      requests.push(time);
+      return motis(time === null ? [] : probeAnswer).route(href);
+    },
+  });
   assert.deepEqual(await stopTimes('5100', { now }), []);
+  assert.deepEqual(requests, [null, '2026-12-16T17:00:00Z'], 'noon local of the next service day');
+  // Believed for a while: no probe on every read of the night.
+  advance(NIGHT_BELIEVED_MS - 1);
+  assert.deepEqual(await stopTimes('5100', { now }), []);
+  assert.equal(requests.length, 3);
+  // Then checked again.
   advance(1);
+  assert.deepEqual(await stopTimes('5100', { now }), []);
+  assert.equal(requests.length, 5);
+  // An empty probe now: the departures are unknown, not "no departure".
+  probeAnswer = [];
+  advance(NIGHT_BELIEVED_MS);
   await assert.rejects(stopTimes('5100', { now }), (err) => {
-    assert.match(err.message, /36 hours/);
-    assert.match(err.userMessage.fr, /depuis 36 h/);
+    assert.ok(err instanceof TransitousError);
+    assert.match(err.message, /now nor at noon on 2026-12-16/);
+    assert.match(err.userMessage.fr, /ni maintenant ni demain midi/);
     return true;
   });
-  // A departure again: the count starts over.
-  entries = [{ minutes: 3 }];
-  assert.equal((await stopTimes('5100', { now })).length, 1);
-  entries = [];
-  advance(EMPTY_MAX_MS - 1);
-  assert.deepEqual(await stopTimes('5100', { now }), []);
 });
 
-test('an empty board after the end of the shipped timetable is an error', async () => {
+test('a departure on the board ends the belief: the next empty board is probed again', async () => {
+  const now = local(16, 1);
+  let board = [];
+  const requests = [];
+  stubFetch({
+    '/v5/stoptimes': (href) => {
+      const time = new URL(href).searchParams.get('time');
+      requests.push(time);
+      return motis(time === null ? board : [local(16, 12)]).route(href);
+    },
+  });
+  assert.deepEqual(await stopTimes('5100', { now }), []);
+  assert.equal(requests.length, 2);
+  board = [now + 60_000];
+  assert.equal((await stopTimes('5100', { now })).length, 1);
+  board = [];
+  assert.deepEqual(await stopTimes('5100', { now }), []);
+  assert.equal(requests.length, 5, 'probed again after a departure');
+});
+
+test('no date in the code decides: a night after the shipped calendar end stays "no departure"', async () => {
   setTimetableEnd('2026-12-20');
+  // 22 December, 02:00 local: past the calendar end, Transitous has the next one.
+  const now = local(22, 2);
+  const fake = motis([local(22, 6), local(22, 12, 20)], { clock: () => now, horizonMs: 3_600_000 });
+  stubFetch({ '/v5/stoptimes': fake.route });
+  assert.deepEqual(await stopTimes('5100', { now }), []);
+  assert.deepEqual(fake.requests, [null, '2026-12-22T17:00:00Z']);
+  // The calendar end is only a hint, in the message of an empty probe.
+  clearTransitousCache();
+  restoreFetch();
   stubFetch({ '/v5/stoptimes': { stopTimes: [] } });
-  // 21 December, 03:59 in Sherbrooke (EST, UTC-5): still the service day of
-  // the 20th, an empty board is the night.
-  const lastNight = Date.UTC(2026, 11, 21, 8, 59);
-  assert.deepEqual(await stopTimes('5100', { now: lastNight }), []);
-  const after = Date.UTC(2026, 11, 21, 9, 0);
-  await assert.rejects(stopTimes('5100', { now: after }), (err) => {
-    assert.match(err.message, /timetable ended on 2026-12-20/);
-    assert.match(err.userMessage.en, /ended on 2026-12-20/);
+  await assert.rejects(stopTimes('5100', { now }), (err) => {
+    assert.match(err.message, /shipped STS calendar ended on 2026-12-20/);
+    assert.match(err.userMessage.fr, /finissait le 2026-12-20/);
     return true;
   });
-  // A non-empty board after that date is believed: Transitous has a newer one.
-  restoreFetch();
-  stubFetch({ '/v5/stoptimes': stopTimesPayload(after, [{ minutes: 3 }]) });
-  assert.equal((await stopTimes('5100', { now: after })).length, 1);
+  // Before that date, no hint, the same verdict.
+  setTimetableEnd('2030-01-01');
+  await assert.rejects(stopTimes('5100', { now }), (err) => {
+    assert.doesNotMatch(err.message, /calendar/);
+    return true;
+  });
+});
+
+test('a weekday stop from Friday evening to Monday morning: never an outage (M8)', async () => {
+  // Every 30 min from 06:00 to 22:00 local, Monday to Friday, 7 to 18 December
+  // (Friday 11 to Monday 14 is the weekend tested).
+  const schedule = [];
+  for (const day of [7, 8, 9, 10, 11, 14, 15, 16, 17, 18]) {
+    for (let minutes = 6 * 60; minutes <= 22 * 60; minutes += 30) {
+      schedule.push(local(day, 0, minutes));
+    }
+  }
+  let now = local(11, 18);
+  // A search limited to 48 h, harder than MOTIS (no limit).
+  const fake = motis(schedule, { clock: () => now, horizonMs: 48 * 3_600_000 });
+  stubFetch({ '/v5/stoptimes': fake.route });
+  const empty = [];
+  // Every 2 minutes would take 2 000 reads; every 20 minutes covers each hour.
+  for (; now <= local(14, 8); now += 20 * 60_000) {
+    advance(20 * 60_000);
+    const departures = await stopTimes('5100', { now });
+    if (departures.length === 0) empty.push(now);
+  }
+  // Friday 22:00 was the last bus: with the 48 h horizon the board is empty
+  // until Saturday 06:00 (Monday 06:00 is then in reach), and believed.
+  assert.ok(empty.length >= 20, `${empty.length} empty boards`);
+  assert.ok(empty[0] > local(11, 22) && empty.at(-1) < local(12, 6));
+  const monday = await stopTimes('5100', { now: local(14, 8) });
+  assert.ok(monday.length > 0);
+  // Probes: few, never on each read.
+  const probes = fake.requests.filter((time) => time !== null);
+  assert.ok(probes.length >= 1 && probes.length <= 4, `${probes.length} probes`);
+  assert.ok(probes.includes('2026-12-12T17:00:00Z'), 'Saturday noon');
+});
+
+test('an empty board and an empty probe, three reads: "Horaire indisponible" on the device', async () => {
+  const gladys = createdGladys();
+  stubFetch({
+    '/v5/stoptimes': { stopTimes: [] },
+    [ALERTS_PATH]: alertsFeed(Date.now(), []),
+  });
+  await poll(gladys);
+  await poll(gladys);
+  const err = await poll(gladys);
+  assert.ok(err instanceof TransitousError);
+  assert.equal(lastState(gladys, 'departure_1'), NO_DEPARTURE_MINUTES);
+  assert.equal(lastText(gladys, 'departures'), NO_DATA_SUMMARY.fr);
+  assert.match(describeStatus(gladys, config).message.fr, /ni maintenant ni demain midi/);
+});
+
+test('the probe asks noon of the next service day, in Sherbrooke time', () => {
+  // Winter: noon EST is 17:00 UTC; 03:59 still the day before.
+  assert.equal(nextServiceNoon(local(16, 3, 59)), Date.UTC(2026, 11, 16, 17));
+  assert.equal(nextServiceNoon(local(16, 4)), Date.UTC(2026, 11, 17, 17));
+  assert.equal(nextServiceNoon(local(11, 23)), Date.UTC(2026, 11, 12, 17));
+  // Summer: noon EDT is 16:00 UTC.
+  assert.equal(nextServiceNoon(Date.UTC(2026, 6, 2, 0)), Date.UTC(2026, 6, 2, 16));
+  // Across the change of time: Saturday 7 March 2026 22:00 EST, Sunday is EDT.
+  assert.equal(nextServiceNoon(Date.UTC(2026, 2, 8, 3)), Date.UTC(2026, 2, 8, 16));
+  // Saturday 31 October 2026 22:00 EDT, Sunday is EST.
+  assert.equal(nextServiceNoon(Date.UTC(2026, 10, 1, 2)), Date.UTC(2026, 10, 1, 17));
+  // End of year.
+  assert.equal(nextServiceNoon(Date.UTC(2026, 11, 31, 20)), Date.UTC(2027, 0, 1, 17));
 });
 
 test('the service day is the Sherbrooke one: time zones and daylight saving', () => {
@@ -295,6 +430,33 @@ test('Transitous 403 and alerts 500: 999, no route, "Horaire indisponible", stat
   const after = describeStatus(gladys, config);
   assert.equal(after.connected, true);
   assert.doesNotMatch(after.message.fr, /Inconnu|inconnues/);
+});
+
+test('an outage drops the scene memory: no event compares before and after the hole (M2)', async () => {
+  const gladys = createdGladys();
+  const board = (minutes) => ({
+    '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes }]),
+    [ALERTS_PATH]: alertsFeed(Date.now(), []),
+  });
+  stubFetch(board(7.5));
+  assert.equal(await poll(gladys), 'ok');
+  restoreFetch();
+  stubFetch({ '/v5/stoptimes': { status: 403, body: 'forbidden' } });
+  for (let i = 0; i < OUTAGE_AFTER_FAILURES; i += 1) await poll(gladys);
+  restoreFetch();
+  // The same trip, now 4.5 min away: it crossed "5" during the hole, unseen.
+  stubFetch(board(4.5));
+  clearTransitousPauses();
+  assert.equal(await poll(gladys), 'ok');
+  assert.deepEqual(gladys.sceneEvents, []);
+  // Without the hole, the same two reads fire (the test can see an event).
+  stubFetch(board(7.5));
+  clearSceneMemory();
+  await poll(gladys);
+  restoreFetch();
+  stubFetch(board(4.5));
+  await poll(gladys);
+  assert.equal(gladys.sceneEvents.length, 1);
 });
 
 test('alerts missed once leave the last status; a stale feed reads "Inconnu" at once', async () => {

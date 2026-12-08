@@ -19,8 +19,9 @@ the notes of the version's GitHub Release.
   most every 5 minutes for every stop at once. A failing (15 minutes),
   unreadable, undated or stale feed shows "Unknown", never "Normal".
 - A timetable that keeps failing shows 999 and "Timetable unavailable" and
-  says why in the configuration page; an empty timetable after 36 hours or
-  after the end of the known STS calendar is unknown, not "no departure".
+  says why in the configuration page; an empty board is checked by a second
+  Transitous request at noon of the next service day: empty too, the
+  departures are unknown, not "no departure".
 - The stops near the house in the Discover tab, a stop search button, the
   departures widget, the "Departure approaching" trigger and the "Read the
   next departures" scene action.

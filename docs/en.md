@@ -100,10 +100,11 @@ those 15 minutes. The departures keep being read.
 
 When the timetable cannot be read three times in a row (or for 5 minutes),
 the stop shows 999, no route and "Timetable unavailable", and the
-configuration page says why, until the next good read. An empty timetable is
-believed at night, but not when the stop has had no departure at all for 36
-hours, nor after the last day of the STS timetable known to the integration:
-the departures are then unknown, not "no departure".
+configuration page says why, until the next good read. An empty board is
+checked by asking Transitous again for noon of the next service day: with
+departures then, it is the night (or the weekend of a weekday route) and the
+stop reads "no departure"; empty too, the departures are unknown, not "no
+departure".
 
 ## Scenes
 

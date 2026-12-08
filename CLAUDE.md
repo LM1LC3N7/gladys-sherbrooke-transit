@@ -92,7 +92,7 @@ src/scenes/triggers.js        scene events, computed between two polls of a devi
 src/scenes/actions.js         scene actions: a fresh read handed to the scene
 src/widgets/index.js          dashboard widgets
 scripts/update-stops.mjs      generates gtfs/ from the static GTFS (ZIP + CSV, no dependency)
-gtfs/                         the stop table and the timetable end (calendar.json), shipped with the image
+gtfs/                         the stop table and the timetable end (calendar.json, a hint only), shipped with the image
 test/                         node:test suites; helpers: fake SDK, fetch stub, GTFS-RT encoder, fixtures
 docs/en.md, docs/fr.md        user documentation (re-hosted by Gladys)
 gladys-assistant-integration.json   the store manifest

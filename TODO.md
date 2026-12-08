@@ -53,14 +53,20 @@
   answered.
 - **"999" / "Aucun passage à venir" only while it can be the night (review
   r1, I1).** A Transitous body without a `stopTimes` list (`{}`, an error
-  object) is an error. An empty list is "no departure" until the stop has had
-  no departure at all for 36 h (monotonic), or until the service day (04:00
-  America/Toronto) passes the last day of the STS calendar shipped in
-  `gtfs/calendar.json` (2026-12-20, set by hand from the published calendar
-  on 2026-12-08; `npm run update-stops` now writes it from calendar.txt /
-  calendar_dates.txt): then a `TransitousError`, which becomes an outage.
-  **Regenerate gtfs/ with the next STS calendar** before 2026-12-20, or every
-  empty board after that date is "Horaire indisponible".
+  object) is an error. An empty list is checked by Transitous itself (review
+  r2, I6, M8): one more `/v5/stoptimes` request for the stop with
+  `time` = noon (America/Toronto) of the next service day (04:00 boundary).
+  Departures then: the night or a weekend, "Aucun passage", believed 6 h at
+  most (monotonic) or until a departure shows, so one probe per night, not
+  one per read; the 2-min floor per stop is unchanged. Empty too: a
+  `TransitousError`, which becomes an outage. `time` checked in the MOTIS
+  openapi.yaml (date-time, "Defaults to the current time"); MOTIS walks the
+  days to the end of its timetable for the `n` asked
+  (src/endpoints/stop_times.cc), so a weekday stop probed Saturday noon gets
+  Monday's buses (tested Friday 18:00 to Monday 08:00 with a fake limited to
+  48 h). No date written in the code decides: `gtfs/calendar.json`
+  (`npm run update-stops`) is only a hint appended to the message of an empty
+  probe; the 36 h rule is gone.
 - **Route filter (M5).** A filtered stop asks Transitous for 40 departures
   (10 without a filter). A 5xx pauses the stop (`stoptimes:<id>`), whatever
   the number asked (M6).

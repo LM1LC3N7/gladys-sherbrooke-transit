@@ -48,24 +48,36 @@ export class TransitousError extends Error {
 // --- An empty board that is not the night -------------------------------------
 //
 // Transitous answers an empty list both at night and when it has lost the
-// operator's timetable (a feed not renewed: the STS calendar of the stop
-// table ends on a known date). An empty list is "no departure" only while it
-// can be the night; it becomes an error — the departures are unknown — when
-// the stop has had no departure at all for EMPTY_MAX_MS, or when the
-// timetable the operator published has run out (gtfs/calendar.json, written
-// by `npm run update-stops`).
+// operator's timetable (a feed not renewed). An empty board is never believed
+// on its own: a second request for the same stop at noon of the next service
+// day (`time`, ISO 8601, of `/v5/stoptimes`: "Optional. Defaults to the
+// current time", MOTIS openapi.yaml) tells them apart. With departures then,
+// the empty board is the night (or the weekend of a weekday route) and reads
+// "no departure"; empty too, Transitous has no timetable for the stop and the
+// departures are unknown (a TransitousError, which becomes an outage).
+// MOTIS walks the days forward to the end of its timetable for the `n`
+// departures asked (src/endpoints/stop_times.cc, `static_ev_iterator`), so
+// noon tomorrow also finds the Monday buses of a Friday night.
+//
+// No date written in the code decides it: gtfs/calendar.json (the last day of
+// the STS calendar, written by `npm run update-stops`) is only a hint added
+// to the message of an empty probe.
+//
+// The probe answer is believed for NIGHT_BELIEVED_MS at most (monotonic
+// clock), so a stop read every two minutes all night costs one probe, not one
+// per read; a departure on the board ends the belief.
 
-/** The longest an empty board is believed: a night, a Sunday morning. */
-export const EMPTY_MAX_MS = 36 * 60 * 60_000;
 /** The operator's time zone: its service days are local days. */
 export const SERVICE_TIME_ZONE = 'America/Toronto';
 /** A service day ends at 04:00 local (trips after midnight belong to it). */
 const SERVICE_DAY_END_HOURS = 4;
+/** The longest an empty board is believed after a probe with departures. */
+export const NIGHT_BELIEVED_MS = 6 * 60 * 60_000;
 
 /** @type {string | null | undefined} the last day of the shipped timetable */
 let serviceEnd;
 
-/** The last service day of the timetable shipped in gtfs/, or null. */
+/** The last service day of the timetable shipped in gtfs/ (a hint), or null. */
 export function timetableEnd() {
   if (serviceEnd === undefined) {
     try {
@@ -85,13 +97,9 @@ export function setTimetableEnd(value) {
   serviceEnd = value;
 }
 
-/**
- * The service day of a wall-clock time, in the operator's time zone
- * ("2026-12-20"): until 04:00, still the day before.
- * @param {number} now ms
- */
-export function serviceDay(now) {
-  const parts = Object.fromEntries(
+/** The parts of a wall-clock time in the operator's time zone. */
+function localParts(now) {
+  return Object.fromEntries(
     new Intl.DateTimeFormat('en-CA', {
       timeZone: SERVICE_TIME_ZONE,
       year: 'numeric',
@@ -103,6 +111,15 @@ export function serviceDay(now) {
       .formatToParts(new Date(now))
       .map(({ type, value }) => [type, value]),
   );
+}
+
+/**
+ * The service day of a wall-clock time, in the operator's time zone
+ * ("2026-12-20"): until 04:00, still the day before.
+ * @param {number} now ms
+ */
+export function serviceDay(now) {
+  const parts = localParts(now);
   const day = `${parts.year}-${parts.month}-${parts.day}`;
   if (Number(parts.hour) >= SERVICE_DAY_END_HOURS) return day;
   // Before 04:00 local: the day before (computed on the date alone, so a
@@ -112,40 +129,62 @@ export function serviceDay(now) {
   return previous.toISOString().slice(0, 10);
 }
 
-/** Whether the shipped timetable has run out at `now` (wall clock, ms). */
+/**
+ * Noon (local) of the service day after the one of `now`, in ms: the instant
+ * the probe of an empty board asks about. Noon never falls in a change of
+ * time, so one correction of the UTC guess is exact.
+ * @param {number} now ms
+ */
+export function nextServiceNoon(now) {
+  const next = new Date(`${serviceDay(now)}T12:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  const guess = next.getTime();
+  return guess + (12 - Number(localParts(guess).hour)) * 60 * 60_000;
+}
+
+/** Whether the shipped timetable has run out at `now` (wall clock, ms): a hint. */
 export function timetableOver(now) {
   const end = timetableEnd();
   return Boolean(end) && serviceDay(now) > end;
 }
 
-/** @type {Map<string, number>} when (monotonic) a stop's board went empty */
-const emptySince = new Map();
+/** @type {Map<string, number>} until when (monotonic) an empty board is the night */
+const nightUntil = new Map();
 
 /**
- * Check an empty board: fine while it can be the night, an error otherwise.
- * @param {string} code
+ * Check an empty board by a second request at noon of the next service day:
+ * departures then, it is the night; none, an error.
+ * @param {{ code: string, query: string[] }} stop
+ * @param {number} count
+ * @param {Set<string>} ids
  * @param {number} now wall clock, ms
  */
-function checkEmptyBoard(code, now) {
-  const mono = monotonicNow();
-  if (!emptySince.has(code)) emptySince.set(code, mono);
-  if (timetableOver(now)) {
-    const end = timetableEnd();
-    throw new TransitousError(`No departure at stop ${code}: the timetable ended on ${end}`, {
-      userMessage: {
-        en: `The ${NETWORK.operator} timetable known to the integration ended on ${end}: departures unknown until Transitous has the next one.`,
-        fr: `L’horaire ${NETWORK.operator} connu de l’intégration s’est terminé le ${end} : passages inconnus tant que Transitous n’a pas le suivant.`,
-      },
-    });
+async function checkEmptyBoard(stop, count, ids, now) {
+  const { code } = stop;
+  if (monotonicNow() < (nightUntil.get(code) ?? -Infinity)) return;
+  nightUntil.delete(code);
+  const at = nextServiceNoon(now);
+  const later = await Promise.all(stop.query.map((id) => stopTimesAt(id, count, ids, at)));
+  if (later.some((departures) => departures.length > 0)) {
+    nightUntil.set(code, monotonicNow() + NIGHT_BELIEVED_MS);
+    return;
   }
-  if (mono - emptySince.get(code) >= EMPTY_MAX_MS) {
-    throw new TransitousError(`No departure at stop ${code} for 36 hours`, {
+  const day = serviceDay(at);
+  const end = timetableOver(at) ? timetableEnd() : null;
+  throw new TransitousError(
+    `No departure at stop ${code}, now nor at noon on ${day}` +
+      (end ? ` (the shipped STS calendar ended on ${end})` : ''),
+    {
       userMessage: {
-        en: `Transitous has had no ${NETWORK.operator} departure for 36 hours: its timetable may be missing.`,
-        fr: `Transitous n’a plus aucun passage ${NETWORK.operator} depuis 36 h : son horaire manque peut-être.`,
+        en:
+          `Transitous has no ${NETWORK.operator} departure at this stop, now nor tomorrow noon: its timetable is missing.` +
+          (end ? ` The STS calendar known to the integration ended on ${end}.` : ''),
+        fr:
+          `Transitous n’a aucun passage ${NETWORK.operator} à cet arrêt, ni maintenant ni demain midi : son horaire manque.` +
+          (end ? ` L’horaire STS connu de l’intégration finissait le ${end}.` : ''),
       },
-    });
-  }
+    },
+  );
 }
 
 // A departures board is a few kilobytes; a megabyte is something else.
@@ -257,10 +296,14 @@ export function tidyHeadsign(headsign, route) {
  * @param {string} id GTFS stop_id (a station answers for its platforms)
  * @param {number} count
  * @param {Set<string>} ids the GTFS stop_ids the departures may leave from
+ * @param {number} [at] wall clock, ms: the departures from then (default: now)
  */
-async function stopTimesAt(id, count, ids) {
+async function stopTimesAt(id, count, ids, at) {
+  // `time`: RFC 3339 date-time, whole seconds.
+  const time =
+    at === undefined ? '' : `&time=${new Date(at).toISOString().replace(/\.\d{3}Z$/, 'Z')}`;
   const payload = await getJson(
-    `/v5/stoptimes?stopId=${encodeURIComponent(NETWORK.transitousPrefix + id)}&n=${count}`,
+    `/v5/stoptimes?stopId=${encodeURIComponent(NETWORK.transitousPrefix + id)}&n=${count}${time}`,
     `stoptimes:${id}`,
   );
   // `{}`, or an error object answered with a 200: not an empty board.
@@ -294,7 +337,8 @@ async function stopTimesAt(id, count, ids) {
  * The next departures of a stop code, from Transitous: the timetable, and the
  * operator's real time where Transitous has it (`realtime: true`).
  *
- * An empty answer is checked (`checkEmptyBoard`): the night, or an error.
+ * An empty answer is checked (`checkEmptyBoard`, one more request at noon of
+ * the next service day): the night, or an error.
  *
  * @param {string} code the stop code of the sign
  * @param {{ count?: number, now?: number }} [options] `now`: wall clock, ms
@@ -309,8 +353,8 @@ export async function stopTimes(code, { count = 10, now = Date.now() } = {}) {
   const ids = new Set(stop.ids);
   const lists = await Promise.all(stop.query.map((id) => stopTimesAt(id, count, ids)));
   const departures = lists.flat().sort((a, b) => a.time - b.time);
-  if (departures.length === 0) checkEmptyBoard(code, now);
-  else emptySince.delete(code);
+  if (departures.length === 0) await checkEmptyBoard(stop, count, ids, now);
+  else nightUntil.delete(stop.code);
   return departures;
 }
 
@@ -320,7 +364,7 @@ const descriptions = new Map();
 /** Forget every stop description (tests). */
 export function clearTransitousCache() {
   descriptions.clear();
-  emptySince.clear();
+  nightUntil.clear();
 }
 
 /** Forget the pauses after a refusal (tests only: a configuration change must

@@ -1,6 +1,7 @@
 // -----------------------------------------------------------------------------
 // Regenerate gtfs/stops.json, gtfs/routes.json and gtfs/calendar.json (the
-// last service day of the timetable, src/api/transitous.js) from the
+// last service day of the timetable: a hint in a message of
+// src/api/transitous.js, never a verdict) from the
 // operator's static GTFS (`npm run update-stops`).
 //
 // Why a table shipped with the image rather than a lookup at run time: the

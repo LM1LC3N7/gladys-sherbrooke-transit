@@ -264,30 +264,6 @@
     "to": "  if (false) {"
   },
   {
-    "name": "empty board never checked",
-    "file": "src/api/transitous.js",
-    "from": "  if (departures.length === 0) checkEmptyBoard(code, now);",
-    "to": "  if (false) checkEmptyBoard(code, now);"
-  },
-  {
-    "name": "timetable end ignored",
-    "file": "src/api/transitous.js",
-    "from": "  if (timetableOver(now)) {",
-    "to": "  if (false) {"
-  },
-  {
-    "name": "36 h empty board accepted",
-    "file": "src/api/transitous.js",
-    "from": "  if (mono - emptySince.get(code) >= EMPTY_MAX_MS) {",
-    "to": "  if (false) {"
-  },
-  {
-    "name": "empty count never reset",
-    "file": "src/api/transitous.js",
-    "from": "  else emptySince.delete(code);\n",
-    "to": "\n"
-  },
-  {
     "name": "service day ends at midnight",
     "file": "src/api/transitous.js",
     "from": "  if (Number(parts.hour) >= SERVICE_DAY_END_HOURS) return day;",
@@ -382,5 +358,59 @@
     "file": "gladys-assistant-integration.json",
     "from": "\"categories\": [\"transport\"]",
     "to": "\"categories\": [\"services\"]"
+  },
+  {
+    "name": "empty board never checked",
+    "file": "src/api/transitous.js",
+    "from": "  if (departures.length === 0) await checkEmptyBoard(stop, count, ids, now);",
+    "to": "  if (false) await checkEmptyBoard(stop, count, ids, now);"
+  },
+  {
+    "name": "empty probe believed",
+    "file": "src/api/transitous.js",
+    "from": "  if (later.some((departures) => departures.length > 0)) {",
+    "to": "  if (true) {"
+  },
+  {
+    "name": "probe without time",
+    "file": "src/api/transitous.js",
+    "from": "  const later = await Promise.all(stop.query.map((id) => stopTimesAt(id, count, ids, at)));",
+    "to": "  const later = await Promise.all(stop.query.map((id) => stopTimesAt(id, count, ids)));"
+  },
+  {
+    "name": "night belief never expires",
+    "file": "src/api/transitous.js",
+    "from": "nightUntil.set(code, monotonicNow() + NIGHT_BELIEVED_MS);",
+    "to": "nightUntil.set(code, Infinity);"
+  },
+  {
+    "name": "night belief kept after a departure",
+    "file": "src/api/transitous.js",
+    "from": "  else nightUntil.delete(stop.code);\n",
+    "to": "\n"
+  },
+  {
+    "name": "probe at noon today",
+    "file": "src/api/transitous.js",
+    "from": "  next.setUTCDate(next.getUTCDate() + 1);",
+    "to": "  next.setUTCDate(next.getUTCDate() + 0);"
+  },
+  {
+    "name": "probe on every read",
+    "file": "src/api/transitous.js",
+    "from": "  if (monotonicNow() < (nightUntil.get(code) ?? -Infinity)) return;",
+    "to": "  if (false) return;"
+  },
+  {
+    "name": "outage keeps the scene memory",
+    "file": "src/devices/index.js",
+    "from": "  forgetSceneReading(blueprint.key);\n",
+    "to": "\n"
+  },
+  {
+    "name": "outage listener left after shutdown",
+    "file": "src/app.js",
+    "from": "    setOutageListener(null);\n  });",
+    "to": "  });"
   }
 ]
