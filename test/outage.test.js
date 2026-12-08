@@ -1,0 +1,488 @@
+// -----------------------------------------------------------------------------
+// What a stop shows when a source goes wrong (review r1, I1, I2, I5, M1, M2,
+// M3, M5, M6): an empty Transitous board that cannot be the night is an
+// error, a source that keeps failing leaves "Horaire indisponible" / 999 on
+// screen and says so in the status line, alerts that stay unknown read
+// "Inconnu", and the reads are scheduled on the monotonic clock.
+// The monotonic clock is a counter the tests move: no real waiting.
+// -----------------------------------------------------------------------------
+
+import { test, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { createFakeGladys } from './helpers/fakeGladys.js';
+import { restoreFetch, stubFetch } from './helpers/stubFetch.js';
+import { ALERTS_PATH, alertsFeed, stopTimesPayload } from './helpers/fixtures.js';
+import { encodeFeed } from './helpers/gtfsRealtimeEncoder.js';
+import { normalizeConfig } from '../src/config.js';
+import { pollDevice } from '../src/devices/index.js';
+import {
+  clearPollSchedule,
+  dueForRead,
+  readFailed,
+  RETRY_AFTER_FAILURE_MS,
+} from '../src/devices/pollSchedule.js';
+import { clearStateCache } from '../src/devices/stateCache.js';
+import { clearPublishReports } from '../src/devices/publish.js';
+import { clearReadings } from '../src/devices/readings.js';
+import {
+  clearOutages,
+  OUTAGE_AFTER_FAILURES,
+  OUTAGE_AFTER_MS,
+  recordReadFailure,
+  recordReadSuccess,
+  setOutageListener,
+} from '../src/devices/outage.js';
+import { NO_DATA_SUMMARY, NO_DEPARTURE_MINUTES } from '../src/devices/stop.js';
+import { clearSceneMemory } from '../src/scenes/triggers.js';
+import {
+  ALERTS_FUTURE_SECONDS,
+  ALERTS_UNKNOWN_AFTER_MS,
+  ALERTS_MIN_INTERVAL_MS,
+  clearStopAlerts,
+  fetchStopAlerts,
+  StopAlertsError,
+} from '../src/api/stopAlerts.js';
+import { setBackoffClock } from '../src/api/backoff.js';
+import { REQUEST_TIMEOUT_MS, request } from '../src/api/http.js';
+import {
+  clearTransitousCache,
+  clearTransitousPauses,
+  describeStop,
+  EMPTY_MAX_MS,
+  FILTERED_COUNT,
+  scheduledDepartures,
+  serviceDay,
+  setTimetableEnd,
+  stopTimes,
+  timetableEnd,
+  timetableOver,
+  TransitousError,
+} from '../src/api/transitous.js';
+import { describeStatus } from '../src/status.js';
+import { lastServiceDay } from '../scripts/update-stops.mjs';
+
+const STOP_ID = 'transit-stop:5100';
+const config = normalizeConfig({ stops: '5100', language: 'fr', max_departures: 2 });
+
+let mono = 0;
+const advance = (ms) => {
+  mono += ms;
+};
+
+function createdGladys() {
+  const gladys = createFakeGladys();
+  gladys.devices = [
+    {
+      external_id: STOP_ID,
+      name: 'Arrêt',
+      params: [
+        { name: 'stop_code', value: '5100' },
+        { name: 'routes', value: '' },
+      ],
+    },
+  ];
+  return gladys;
+}
+
+const lastText = (gladys, key) =>
+  gladys.published.filter((entry) => entry.featureExternalId === `${STOP_ID}:${key}`).at(-1)?.text;
+const lastState = (gladys, key) =>
+  gladys.published.filter((entry) => entry.featureExternalId === `${STOP_ID}:${key}`).at(-1)?.state;
+
+/** Poll the stop as if its interval had elapsed. */
+async function poll(gladys) {
+  clearPollSchedule();
+  return pollDevice(gladys, { external_id: STOP_ID }, config).then(
+    () => 'ok',
+    (err) => err,
+  );
+}
+
+beforeEach(() => {
+  mono = 1_000_000;
+  setBackoffClock(() => mono);
+  setTimetableEnd(null);
+  clearPollSchedule();
+  clearStateCache();
+  clearPublishReports();
+  clearReadings();
+  clearSceneMemory();
+  clearStopAlerts();
+  clearTransitousCache();
+  clearTransitousPauses();
+  clearOutages();
+  setOutageListener(null);
+});
+afterEach(() => {
+  restoreFetch();
+  setBackoffClock(null);
+  setTimetableEnd(undefined);
+  setOutageListener(null);
+});
+
+// --- I1: an empty board is the night only while it can be ----------------------
+
+test('a body without a stopTimes list is an error, not an empty board', async () => {
+  for (const body of [{}, { error: 'no such stop' }, { stopTimes: null }]) {
+    clearTransitousPauses();
+    stubFetch({ '/v5/stoptimes': body });
+    await assert.rejects(stopTimes('5100'), (err) => {
+      assert.ok(err instanceof TransitousError);
+      assert.match(err.message, /without a stopTimes list/);
+      return true;
+    });
+  }
+});
+
+test('an empty board is the night, until 36 hours without any departure', async () => {
+  const now = Date.now();
+  let entries = [];
+  stubFetch({ '/v5/stoptimes': () => stopTimesPayload(now, entries) });
+  assert.deepEqual(await scheduledDepartures({ id: '5100', routes: [] }, { now }), []);
+  advance(EMPTY_MAX_MS - 1);
+  assert.deepEqual(await stopTimes('5100', { now }), []);
+  advance(1);
+  await assert.rejects(stopTimes('5100', { now }), (err) => {
+    assert.match(err.message, /36 hours/);
+    assert.match(err.userMessage.fr, /depuis 36 h/);
+    return true;
+  });
+  // A departure again: the count starts over.
+  entries = [{ minutes: 3 }];
+  assert.equal((await stopTimes('5100', { now })).length, 1);
+  entries = [];
+  advance(EMPTY_MAX_MS - 1);
+  assert.deepEqual(await stopTimes('5100', { now }), []);
+});
+
+test('an empty board after the end of the shipped timetable is an error', async () => {
+  setTimetableEnd('2026-12-20');
+  stubFetch({ '/v5/stoptimes': { stopTimes: [] } });
+  // 21 December, 03:59 in Sherbrooke (EST, UTC-5): still the service day of
+  // the 20th, an empty board is the night.
+  const lastNight = Date.UTC(2026, 11, 21, 8, 59);
+  assert.deepEqual(await stopTimes('5100', { now: lastNight }), []);
+  const after = Date.UTC(2026, 11, 21, 9, 0);
+  await assert.rejects(stopTimes('5100', { now: after }), (err) => {
+    assert.match(err.message, /timetable ended on 2026-12-20/);
+    assert.match(err.userMessage.en, /ended on 2026-12-20/);
+    return true;
+  });
+  // A non-empty board after that date is believed: Transitous has a newer one.
+  restoreFetch();
+  stubFetch({ '/v5/stoptimes': stopTimesPayload(after, [{ minutes: 3 }]) });
+  assert.equal((await stopTimes('5100', { now: after })).length, 1);
+});
+
+test('the service day is the Sherbrooke one: time zones and daylight saving', () => {
+  // Midnight UTC is 19:00 or 20:00 the day before in Sherbrooke.
+  assert.equal(serviceDay(Date.UTC(2026, 11, 21, 0, 0)), '2026-12-20');
+  // Winter (UTC-5): 04:00 local is 09:00 UTC.
+  assert.equal(serviceDay(Date.UTC(2026, 11, 21, 8, 59)), '2026-12-20');
+  assert.equal(serviceDay(Date.UTC(2026, 11, 21, 9, 0)), '2026-12-21');
+  // Summer (UTC-4): 04:00 local is 08:00 UTC.
+  assert.equal(serviceDay(Date.UTC(2026, 6, 2, 7, 59)), '2026-07-01');
+  assert.equal(serviceDay(Date.UTC(2026, 6, 2, 8, 0)), '2026-07-02');
+  // The night the clocks go back (1 November 2026, 02:00 EDT -> 01:00 EST):
+  // 04:00 EST is 09:00 UTC; 03:30 EST still belongs to the 31st.
+  assert.equal(serviceDay(Date.UTC(2026, 10, 1, 8, 30)), '2026-10-31');
+  // The night they go forward (8 March 2026): 04:00 EDT is 08:00 UTC.
+  assert.equal(serviceDay(Date.UTC(2026, 2, 8, 7, 59)), '2026-03-07');
+  assert.equal(serviceDay(Date.UTC(2026, 2, 8, 8, 0)), '2026-03-08');
+  // The first day of a month and of a year.
+  assert.equal(serviceDay(Date.UTC(2027, 0, 1, 6)), '2026-12-31');
+  assert.equal(serviceDay(Date.UTC(2026, 10, 1, 9, 0)), '2026-11-01');
+  setTimetableEnd('2026-12-20');
+  assert.equal(timetableOver(Date.UTC(2026, 11, 20, 12)), false);
+  assert.equal(timetableOver(Date.UTC(2026, 11, 21, 12)), true);
+  setTimetableEnd(null);
+  assert.equal(timetableOver(Date.UTC(2030, 0, 1)), false, 'no known end: never over');
+});
+
+test('the shipped timetable end is read from gtfs/calendar.json, written by update-stops', () => {
+  setTimetableEnd(undefined);
+  assert.match(timetableEnd(), /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(
+    lastServiceDay(
+      [{ end_date: '20261220' }, { end_date: '20261105' }],
+      [
+        { date: '20261224', exception_type: '2' },
+        { date: '20261222', exception_type: '1' },
+      ],
+    ),
+    '2026-12-22',
+  );
+  assert.equal(lastServiceDay([], []), null);
+  assert.equal(lastServiceDay([{ end_date: 'bad' }]), null);
+});
+
+// --- I2: a source that keeps failing -------------------------------------------
+
+test('an outage starts at the third failure in a row, or 5 minutes after the first', () => {
+  assert.equal(OUTAGE_AFTER_FAILURES, 3);
+  assert.deepEqual(recordReadFailure('a', null, 0), { entered: false, inOutage: false });
+  assert.deepEqual(recordReadFailure('a', null, 1), { entered: false, inOutage: false });
+  assert.deepEqual(recordReadFailure('a', null, 2), { entered: true, inOutage: true });
+  assert.deepEqual(recordReadFailure('a', null, 3), { entered: false, inOutage: true });
+
+  recordReadFailure('b', null, 0);
+  assert.equal(recordReadFailure('b', null, OUTAGE_AFTER_MS - 1).entered, false);
+  recordReadSuccess('b');
+  recordReadFailure('b', null, OUTAGE_AFTER_MS);
+  assert.equal(recordReadFailure('b', null, OUTAGE_AFTER_MS + 1).inOutage, false);
+
+  recordReadFailure('c', null, 0);
+  assert.equal(recordReadFailure('c', null, OUTAGE_AFTER_MS).entered, true);
+});
+
+test('Transitous 403 and alerts 500: 999, no route, "Horaire indisponible", status told', async () => {
+  const gladys = createdGladys();
+  let reports = 0;
+  setOutageListener(() => {
+    reports += 1;
+  });
+  const board = () => ({
+    '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 3 }]),
+    [ALERTS_PATH]: alertsFeed(Date.now(), [{ stopId: '5100', routeId: '1' }]),
+  });
+  stubFetch(board());
+  assert.equal(await poll(gladys), 'ok');
+  assert.equal(lastState(gladys, 'departure_1'), 3);
+  assert.equal(lastText(gladys, 'alert_status'), 'Perturbé');
+
+  restoreFetch();
+  stubFetch({
+    '/v5/stoptimes': { status: 403, body: 'forbidden' },
+    [ALERTS_PATH]: { status: 500, body: 'oops' },
+  });
+  // Two failures: the last values stand (one timeout must not blank a board).
+  advance(ALERTS_MIN_INTERVAL_MS);
+  await poll(gladys);
+  await poll(gladys);
+  assert.equal(lastState(gladys, 'departure_1'), 3);
+  assert.equal(reports, 0);
+  // The third: unknown departures, and the status line told.
+  const err = await poll(gladys);
+  assert.ok(err instanceof TransitousError);
+  assert.equal(lastState(gladys, 'departure_1'), NO_DEPARTURE_MINUTES);
+  assert.equal(lastState(gladys, 'departure_2'), NO_DEPARTURE_MINUTES);
+  assert.equal(lastText(gladys, 'departure_1_route'), '');
+  assert.equal(lastText(gladys, 'departures'), NO_DATA_SUMMARY.fr);
+  assert.equal(reports, 1);
+  const count = gladys.published.length;
+  await poll(gladys);
+  assert.equal(gladys.published.length, count, 'the unknown states are published once');
+  const status = describeStatus(gladys, config);
+  assert.equal(status.connected, false, 'every created device is down');
+  assert.match(status.message.fr, /Tous les appareils affichent « Inconnu » ou 999/);
+
+  // The alerts, unknown for 15 minutes: "Inconnu", no message.
+  assert.equal(lastText(gladys, 'alert_status'), 'Perturbé');
+  advance(ALERTS_UNKNOWN_AFTER_MS);
+  await poll(gladys);
+  assert.equal(lastText(gladys, 'alert_status'), 'Inconnu');
+  assert.equal(lastText(gladys, 'alert_message'), '');
+  assert.match(describeStatus(gladys, config).message.fr, /Perturbations inconnues sur 1 arrêt/);
+
+  // Back: real values again, and the status line told.
+  restoreFetch();
+  stubFetch(board());
+  clearTransitousPauses();
+  clearStopAlerts();
+  assert.equal(await poll(gladys), 'ok');
+  assert.equal(lastState(gladys, 'departure_1'), 3);
+  assert.equal(lastText(gladys, 'alert_status'), 'Perturbé');
+  const after = describeStatus(gladys, config);
+  assert.equal(after.connected, true);
+  assert.doesNotMatch(after.message.fr, /Inconnu|inconnues/);
+});
+
+test('alerts missed once leave the last status; a stale feed reads "Inconnu" at once', async () => {
+  const gladys = createdGladys();
+  let alerts = alertsFeed(Date.now(), []);
+  stubFetch({
+    '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 3 }]),
+    [ALERTS_PATH]: () => alerts,
+  });
+  await poll(gladys);
+  assert.equal(lastText(gladys, 'alert_status'), 'Normal');
+
+  alerts = { status: 503, body: 'down' };
+  advance(ALERTS_MIN_INTERVAL_MS);
+  await poll(gladys);
+  advance(ALERTS_UNKNOWN_AFTER_MS - ALERTS_MIN_INTERVAL_MS - 1);
+  await poll(gladys);
+  assert.equal(lastText(gladys, 'alert_status'), 'Normal', 'not yet: read under 15 min ago');
+  advance(1);
+  await poll(gladys);
+  assert.equal(lastText(gladys, 'alert_status'), 'Inconnu', 'no good read for 15 min');
+
+  // Back to a good feed, then a stale one: "Inconnu" at once.
+  clearStopAlerts();
+  alerts = alertsFeed(Date.now(), []);
+  await poll(gladys);
+  assert.equal(lastText(gladys, 'alert_status'), 'Normal');
+  clearStopAlerts();
+  alerts = alertsFeed(Date.now(), [], { ageSeconds: 25 * 3600 });
+  await poll(gladys);
+  assert.equal(lastText(gladys, 'alert_status'), 'Inconnu');
+  assert.equal(lastText(gladys, 'alert_message'), '');
+  assert.equal(gladys.sceneEvents.length, 0);
+});
+
+test('a failed read is tried again after two minutes on the timetable, never 54 s', () => {
+  const key = 'k';
+  const interval = 120_000;
+  readFailed(key, interval, 0, 120_000);
+  assert.equal(dueForRead(key, interval, 119_999), false);
+  assert.equal(dueForRead(key, interval, 120_000), true);
+  // Without a floor: one minute, not 54 s.
+  readFailed(key, 300_000, 0);
+  assert.equal(dueForRead(key, 300_000, RETRY_AFTER_FAILURE_MS - 1), false);
+  assert.equal(dueForRead(key, 300_000, RETRY_AFTER_FAILURE_MS), true);
+});
+
+test('a stop that failed is not read again under two minutes by the ticks', async () => {
+  const gladys = createdGladys();
+  const calls = stubFetch({
+    '/v5/stoptimes': { status: 403, body: 'no' },
+    [ALERTS_PATH]: alertsFeed(Date.now(), []),
+  });
+  await assert.rejects(pollDevice(gladys, { external_id: STOP_ID }, config));
+  const asked = () => calls.filter((call) => call.url.includes('/v5/stoptimes')).length;
+  assert.equal(asked(), 1);
+  advance(60_000);
+  await pollDevice(gladys, { external_id: STOP_ID }, config);
+  assert.equal(asked(), 1, 'a minute later: not yet');
+  advance(60_000);
+  await assert.rejects(pollDevice(gladys, { external_id: STOP_ID }, config));
+  assert.equal(asked(), 2);
+});
+
+// --- I5: the schedule reads the monotonic clock ---------------------------------
+
+test('a wall clock set back two hours does not hold the reads', async () => {
+  const realNow = Date.now;
+  try {
+    assert.equal(dueForRead('w', 120_000), true);
+    Date.now = () => realNow() - 2 * 3600_000;
+    advance(120_000);
+    assert.equal(dueForRead('w', 120_000), true, 'due after the interval, whatever the wall clock');
+    Date.now = () => realNow() + 3600_000;
+    advance(1_000);
+    assert.equal(dueForRead('w', 120_000), false, 'a clock set forward lets nothing through');
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+// --- M1: an alerts feed that cannot be dated -------------------------------------
+
+test('an alerts feed without a header time, or dated in the future, is refused', async () => {
+  const now = Date.now();
+  const cases = [
+    encodeFeed({}),
+    encodeFeed({ timestamp: 0 }),
+    alertsFeed(now, [], { ageSeconds: -(ALERTS_FUTURE_SECONDS + 60) }),
+    alertsFeed(now, [], { ageSeconds: -10 * 365 * 86_400 }),
+  ];
+  for (const body of cases) {
+    clearStopAlerts();
+    stubFetch({ [ALERTS_PATH]: body });
+    await assert.rejects(fetchStopAlerts(config, { id: '5100', routes: [] }, { now }), (err) => {
+      assert.ok(err instanceof StopAlertsError);
+      assert.equal(err.unusable, true);
+      return true;
+    });
+    restoreFetch();
+  }
+  // An empty body is refused as such, before its missing header.
+  clearStopAlerts();
+  stubFetch({ [ALERTS_PATH]: new Uint8Array(0) });
+  await assert.rejects(fetchStopAlerts(config, { id: '5100', routes: [] }, { now }), /empty feed/);
+  restoreFetch();
+  // A clock a few minutes behind the server is fine.
+  clearStopAlerts();
+  stubFetch({ [ALERTS_PATH]: alertsFeed(now, [], { ageSeconds: -120 }) });
+  assert.equal(
+    (await fetchStopAlerts(config, { id: '5100', routes: [] }, { now })).status,
+    'normal',
+  );
+});
+
+// --- M3: the alerts feed client ---------------------------------------------------
+
+test('a 304 restarts the interval; a success after a 5xx lifts the pause', async () => {
+  let answer = { status: 200, body: alertsFeed(Date.now(), []), headers: { etag: '"a"' } };
+  const calls = stubFetch({ [ALERTS_PATH]: () => answer });
+  const stop = { id: '5100', routes: [] };
+  await fetchStopAlerts(config, stop);
+  advance(ALERTS_MIN_INTERVAL_MS);
+  answer = { status: 304 };
+  await fetchStopAlerts(config, stop);
+  assert.equal(calls.length, 2);
+  advance(ALERTS_MIN_INTERVAL_MS - 1);
+  await fetchStopAlerts(config, stop);
+  assert.equal(calls.length, 2, 'the 304 counts as a read');
+
+  advance(1);
+  answer = { status: 503, body: 'down' };
+  await assert.rejects(fetchStopAlerts(config, stop), StopAlertsError);
+  advance(60_000);
+  answer = { status: 200, body: alertsFeed(Date.now(), []) };
+  await fetchStopAlerts(config, stop);
+  assert.equal(calls.length, 4);
+  // The pause is gone: a second 503 pauses a minute again, not two.
+  advance(ALERTS_MIN_INTERVAL_MS);
+  answer = { status: 503, body: 'down' };
+  await assert.rejects(fetchStopAlerts(config, stop));
+  advance(60_000);
+  answer = { status: 200, body: alertsFeed(Date.now(), []) };
+  await fetchStopAlerts(config, stop);
+  assert.equal(calls.length, 6);
+});
+
+test('an unreachable alerts feed is a StopAlertsError, missed once', async () => {
+  globalThis.fetch = async () => {
+    throw new TypeError('fetch failed');
+  };
+  await assert.rejects(
+    fetchStopAlerts(config, { id: '5100', routes: [] }),
+    (err) =>
+      err instanceof StopAlertsError && /unreachable/.test(err.message) && err.unusable === false,
+  );
+});
+
+test('every request carries the 10 s timeout', async () => {
+  assert.equal(REQUEST_TIMEOUT_MS, 10_000);
+  let seen;
+  globalThis.fetch = async (url, options) => {
+    seen = options.signal;
+    return new Response('');
+  };
+  await request('https://example.invalid/');
+  assert.ok(seen instanceof AbortSignal);
+  assert.equal(seen.aborted, false);
+});
+
+// --- M5 and M6: Transitous ------------------------------------------------------
+
+test('a stop with a route filter asks for more departures', async () => {
+  const calls = stubFetch({ '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 3 }]) });
+  await scheduledDepartures({ id: '5100', routes: ['7'] });
+  assert.match(calls[0].url, new RegExp(`&n=${FILTERED_COUNT}$`));
+  await scheduledDepartures({ id: '5100', routes: [] });
+  assert.match(calls[1].url, /&n=10$/);
+});
+
+test('a 5xx on the board pauses the description of the same stop, and back', async () => {
+  let answer = { status: 502, body: 'bad gateway' };
+  const calls = stubFetch({ '/v5/stoptimes': () => answer });
+  await assert.rejects(scheduledDepartures({ id: '5100', routes: [] }), TransitousError);
+  assert.equal(await describeStop('5100'), null);
+  assert.equal(calls.length, 1, 'n=20 shares the pause of n=10');
+  advance(60_000);
+  answer = stopTimesPayload(Date.now(), [{ minutes: 3 }]);
+  assert.ok(await describeStop('5100'));
+  assert.equal(calls.length, 2);
+});

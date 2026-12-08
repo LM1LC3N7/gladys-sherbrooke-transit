@@ -42,8 +42,9 @@ Requires Gladys **5.3.0** or later.
   are served but empty since 2025-12-08 (see `TODO.md`).
 - **Disruptions**: the STS GTFS-Realtime service alerts
   (`gtfs.sts.qc.ca:8443/gtfsrt/Alerts.pb`), one request for every stop at most
-  every 5 minutes, revalidated with ETag / Last-Modified. A failing or stale
-  feed leaves the alerts unknown.
+  every 5 minutes, revalidated with ETag / Last-Modified. A failing (15 min) or
+  stale feed shows the alerts as "Unknown". A timetable that keeps failing
+  shows 999 and "Timetable unavailable" (outage, `src/devices/outage.js`).
 - Every response is bounded in size and time; a 429 or a 5xx pauses the
   source for at least its `Retry-After` (1 minute doubling to 6 hours).
 

@@ -21,8 +21,13 @@
 // (NETWORK.stopAlerts, src/api/stopAlerts.js):
 //   - "Alerts"             : Normal / Perturbé / Avis (text sensor)
 //   - "Alert message"      : what the operator wrote, empty when normal
-// The alerts are read apart from the departures: a feed that fails leaves
-// them unpublished (unknown), never "normal", and never stops the board.
+// The alerts are read apart from the departures, and never stop the board: a
+// feed missed once leaves them as they were; without a good read for 15
+// minutes, or read and unusable (stale, undated), they read "Unknown" with no
+// message — never "normal" (src/devices/outage.js).
+//
+// A source that keeps failing (src/devices/outage.js) publishes `outageStates`
+// once: 999, no route, and "Horaire indisponible" in place of the last board.
 //
 // None of them keeps an history, and the states that did not move are not even
 // published (see stateCache.js): a countdown re-read every minute is the one
@@ -47,8 +52,15 @@ import { publishDeviceStates } from './publish.js';
 import { fetchDepartures, RealtimeApiError } from '../api/realtime.js';
 import { knownStop, scheduledDepartures } from '../api/transitous.js';
 import { stopByCode } from '../api/stops.js';
-import { fetchStopAlerts, hasStopAlerts } from '../api/stopAlerts.js';
+import {
+  ALERTS_UNKNOWN_AFTER_MS,
+  alertsFeedAge,
+  fetchStopAlerts,
+  hasStopAlerts,
+} from '../api/stopAlerts.js';
 import { STATUS_LABELS } from './lineStatus.js';
+import { LINE_STATUS } from '../api/lines.js';
+import { setAlertsUnknown } from './outage.js';
 import { NETWORK } from '../network.js';
 
 export const DEVICE_TYPE = 'transit-stop';
@@ -134,6 +146,12 @@ const NO_SOURCE_MESSAGE = {
   fr: `Aucune ${NETWORK.realtime?.keyLabel?.fr ?? 'clé d’API'}, et les passages sans clé sont désactivés : ajoutez une clé dans la configuration.`,
 };
 
+/** The summary of a stop whose source has not answered for a while. */
+export const NO_DATA_SUMMARY = {
+  en: 'Timetable unavailable: departures unknown.',
+  fr: 'Horaire indisponible : passages inconnus.',
+};
+
 const UNKNOWN_STOP_MESSAGE = (code) => ({
   en: `Stop ${code} is not in the ${NETWORK.operator} stop list: check the number on the sign, or update the integration.`,
   fr: `L’arrêt ${code} n’est pas dans la liste des arrêts ${NETWORK.operator} : vérifiez le numéro sur le panneau, ou mettez l’intégration à jour.`,
@@ -176,8 +194,10 @@ export function createStopBlueprint(stop) {
   // with two different filters must yield two distinct devices.
   const platformId = stopPlatformId(stop);
 
+  const key = `${DEVICE_TYPE}:${platformId}`;
+
   return {
-    key: `${DEVICE_TYPE}:${platformId}`,
+    key,
     type: DEVICE_TYPE,
     stop,
 
@@ -187,6 +207,11 @@ export function createStopBlueprint(stop) {
 
     pollIntervalMs(config) {
       return stopPollSeconds(config, stop) * 1000;
+    },
+
+    /** A failed read is not tried again sooner than the regular floor. */
+    retryFloorMs(config) {
+      return stopSource(config, stop) === 'schedule' ? MIN_SCHEDULE_POLL_FREQUENCY * 1000 : 0;
     },
 
     buildDevice(gladys, config) {
@@ -305,18 +330,63 @@ export function createStopBlueprint(stop) {
     },
 
     /**
-     * The service alerts of the stop, or null when they are unknown (no
-     * feed for this network, or a feed that failed): null is never
-     * published.
+     * The alert states to publish: the status and message of a good read;
+     * "Unknown" and no message when the feed has had no good read for
+     * ALERTS_UNKNOWN_AFTER_MS, or at once for a feed read and unusable
+     * (stale, undated); nothing for a feed missed once (the last status
+     * stands a while).
      */
-    async readAlerts(config) {
-      if (!hasStopAlerts()) return null;
+    async alertStates(gladys, config) {
+      if (!hasStopAlerts()) return [];
+      const ids = gladys.externalIds(DEVICE_TYPE, platformId);
+      let alerts;
       try {
-        return await fetchStopAlerts(config, stop);
+        alerts = await fetchStopAlerts(config, stop);
       } catch (err) {
         logger.debug(`Stop ${platformId}: alerts unknown (${err.message})`);
-        return null;
+        const unknown = err?.unusable === true || alertsFeedAge() >= ALERTS_UNKNOWN_AFTER_MS;
+        setAlertsUnknown(key, unknown);
+        if (!unknown) return [];
+        alerts = { status: LINE_STATUS.UNKNOWN, message: '' };
       }
+      if (alerts.status !== LINE_STATUS.UNKNOWN) setAlertsUnknown(key, false);
+      return [
+        {
+          device_feature_external_id: ids.feature(ALERT_STATUS_FEATURE),
+          text: STATUS_LABELS[alerts.status][config.language],
+        },
+        {
+          device_feature_external_id: ids.feature(ALERT_MESSAGE_FEATURE),
+          text: alerts.message,
+        },
+      ];
+    },
+
+    /**
+     * Nothing known: the "no departure" sentinel, no route, and a summary
+     * saying the timetable is missing. Published once by an outage
+     * (src/devices/outage.js), so a "2 min" from before it is not left on
+     * screen. The alerts have their own path (`alertStates`).
+     */
+    outageStates(gladys, config) {
+      const ids = gladys.externalIds(DEVICE_TYPE, platformId);
+      const states = [
+        {
+          device_feature_external_id: ids.feature(SUMMARY_FEATURE),
+          text: NO_DATA_SUMMARY[config.language],
+        },
+      ];
+      for (let rank = 1; rank <= config.max_departures; rank += 1) {
+        states.push({
+          device_feature_external_id: ids.feature(departureFeatureKey(rank)),
+          state: NO_DEPARTURE_MINUTES,
+        });
+        states.push({
+          device_feature_external_id: ids.feature(departureRouteFeatureKey(rank)),
+          text: '',
+        });
+      }
+      return states;
     },
 
     async onPoll(gladys, config) {
@@ -325,21 +395,9 @@ export function createStopBlueprint(stop) {
       // and the board failing still lets the alerts through.
       const [board, alerts] = await Promise.allSettled([
         this.read(config),
-        this.readAlerts(config),
+        this.alertStates(gladys, config),
       ]);
-      const alertStates =
-        alerts.status === 'fulfilled' && alerts.value
-          ? [
-              {
-                device_feature_external_id: ids.feature(ALERT_STATUS_FEATURE),
-                text: STATUS_LABELS[alerts.value.status][config.language],
-              },
-              {
-                device_feature_external_id: ids.feature(ALERT_MESSAGE_FEATURE),
-                text: alerts.value.message,
-              },
-            ]
-          : [];
+      const alertStates = alerts.status === 'fulfilled' ? alerts.value : [];
       if (board.status === 'rejected') {
         const updates = changedStates(alertStates);
         if (updates.length > 0) {

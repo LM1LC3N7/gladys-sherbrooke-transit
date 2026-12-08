@@ -1,6 +1,7 @@
 // -----------------------------------------------------------------------------
-// Regenerate gtfs/stops.json and gtfs/routes.json from the operator's static
-// GTFS (`npm run update-stops`).
+// Regenerate gtfs/stops.json, gtfs/routes.json and gtfs/calendar.json (the
+// last service day of the timetable, src/api/transitous.js) from the
+// operator's static GTFS (`npm run update-stops`).
 //
 // Why a table shipped with the image rather than a lookup at run time: the
 // number riders know is the stop CODE written on the sign ("Stop #50040"),
@@ -273,10 +274,32 @@ async function main() {
     'gtfs/routes.json',
     `${JSON.stringify({ generated, source: url, routes }, null, 1)}\n`,
   );
+  const optional = (name) => (entries.has(name) ? read(name) : []);
+  const serviceEnd = lastServiceDay(optional('calendar.txt'), optional('calendar_dates.txt'));
+  writeFileSync(
+    'gtfs/calendar.json',
+    `${JSON.stringify({ generated, source: url, serviceEnd }, null, 1)}\n`,
+  );
   console.log(
     `${stops.length} stop codes (${stops.filter((stop) => stop[6]).length} timetable only), ` +
       `${Object.keys(routes).length} routes written to gtfs/`,
   );
+}
+
+/**
+ * The last service day of a GTFS timetable ("2026-12-20"): the latest
+ * `end_date` of calendar.txt or added date of calendar_dates.txt, or null.
+ * @param {Record<string, string>[]} calendar rows of calendar.txt
+ * @param {Record<string, string>[]} calendarDates rows of calendar_dates.txt
+ */
+export function lastServiceDay(calendar = [], calendarDates = []) {
+  const days = [
+    ...calendar.map((row) => row.end_date),
+    ...calendarDates.filter((row) => String(row.exception_type) === '1').map((row) => row.date),
+  ].filter((day) => /^\d{8}$/.test(String(day ?? '')));
+  if (days.length === 0) return null;
+  const last = days.sort().at(-1);
+  return `${last.slice(0, 4)}-${last.slice(4, 6)}-${last.slice(6, 8)}`;
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

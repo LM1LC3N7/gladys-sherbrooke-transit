@@ -12,11 +12,14 @@
 //   - the body is bounded (ALERTS_MAX_BYTES) and the request timed out
 //     (src/api/http.js);
 //   - a 429 or a 5xx pauses the reads (src/api/backoff.js), at least as long
-//     as `Retry-After` asks; the last good feed stands in meanwhile;
+//     as `Retry-After` asks; the last good feed stands in meanwhile, for
+//     ALERTS_UNKNOWN_AFTER_MS after it was read at most;
 //   - the feed is dated by its header: older than ALERTS_STALE_SECONDS, it is
 //     no longer published (the STS TripUpdates froze once without warning,
-//     still served with a year-old header). A stale or unreadable feed makes
-//     the alerts UNKNOWN — never "no disruption".
+//     still served with a year-old header). A feed without a header time,
+//     or dated more than ALERTS_FUTURE_SECONDS ahead, cannot be dated: it is
+//     refused too. A stale or unreadable feed makes the alerts UNKNOWN —
+//     never "no disruption".
 // -----------------------------------------------------------------------------
 
 import { createLogger } from '@gladysassistant/integration-sdk';
@@ -42,14 +45,28 @@ export const ALERTS_MAX_BYTES = 1024 * 1024;
  * active periods, which still end on time inside that day.
  */
 export const ALERTS_STALE_SECONDS = 24 * 60 * 60;
+/**
+ * How long the last good read stands for the alerts: during a pause of the
+ * feed (up to six hours) it answers only this long, and a failed read after
+ * that makes the alerts "Unknown" (src/devices/stop.js). Three reads.
+ */
+export const ALERTS_UNKNOWN_AFTER_MS = 15 * 60_000;
+/** A header dated further ahead than this (clock skew aside) is refused. */
+export const ALERTS_FUTURE_SECONDS = 10 * 60;
 /** One stop's message, bounded: a text feature is not a page. */
 export const MESSAGE_MAX_LENGTH = 400;
 
 /** Error of the alerts feed: the alerts stay unknown. */
 export class StopAlertsError extends Error {
-  constructor(message) {
+  /**
+   * @param {string} message
+   * @param {{ unusable?: boolean }} [options] `unusable`: the feed was read
+   *   and cannot be trusted (stale, undated), not merely missed once
+   */
+  constructor(message, { unusable = false } = {}) {
     super(message);
     this.name = 'StopAlertsError';
+    this.unusable = unusable;
   }
 }
 
@@ -117,8 +134,14 @@ async function readFeed() {
     // anywhere", which nobody said.
     if (body.length === 0) throw new GtfsRealtimeDecodeError('empty feed');
     decoded = decodeAlerts(body);
+    // Without a header time, the feed cannot be told fresh from frozen.
+    if (!Number.isInteger(decoded.timestamp) || decoded.timestamp <= 0) {
+      throw new GtfsRealtimeDecodeError('no header timestamp');
+    }
   } catch (err) {
-    throw new StopAlertsError(`${NETWORK.operator} alerts feed unreadable: ${err.message}`);
+    throw new StopAlertsError(`${NETWORK.operator} alerts feed unreadable: ${err.message}`, {
+      unusable: true,
+    });
   }
   pauses.succeed(FEED_KEY);
   cache = {
@@ -143,7 +166,7 @@ export async function getAlertsFeed() {
   if (inFlight) return inFlight;
   const left = pauses.remaining(FEED_KEY);
   if (left > 0) {
-    if (cache) return cache;
+    if (cache && now - cache.at < ALERTS_UNKNOWN_AFTER_MS) return cache;
     throw new StopAlertsError(new PausedError(`${NETWORK.operator} alerts feed`, left).message);
   }
   const promise = readFeed().finally(() => {
@@ -151,6 +174,14 @@ export async function getAlertsFeed() {
   });
   inFlight = promise;
   return promise;
+}
+
+/**
+ * Milliseconds since the last good read of the feed (a 200 or a 304), on
+ * the monotonic clock; Infinity before the first.
+ */
+export function alertsFeedAge() {
+  return cache ? monotonicNow() - cache.at : Infinity;
 }
 
 /**
@@ -229,7 +260,12 @@ export function alertsForStop(feed, stop, { language, nowSeconds }) {
 export async function fetchStopAlerts(config, stop, { now = Date.now() } = {}) {
   const feed = await getAlertsFeed();
   const nowSeconds = Math.floor(now / 1000);
-  if (feed.timestamp !== undefined && nowSeconds - feed.timestamp > ALERTS_STALE_SECONDS) {
+  if (feed.timestamp > nowSeconds + ALERTS_FUTURE_SECONDS) {
+    throw new StopAlertsError(`${NETWORK.operator} alerts feed is dated in the future`, {
+      unusable: true,
+    });
+  }
+  if (nowSeconds - feed.timestamp > ALERTS_STALE_SECONDS) {
     if (!staleReported) {
       staleReported = true;
       logger.warn(
@@ -237,7 +273,7 @@ export async function fetchStopAlerts(config, stop, { now = Date.now() } = {}) {
           'minutes old: the stop alerts stay unknown until it moves again.',
       );
     }
-    throw new StopAlertsError(`${NETWORK.operator} alerts feed is stale`);
+    throw new StopAlertsError(`${NETWORK.operator} alerts feed is stale`, { unusable: true });
   }
   staleReported = false;
   return alertsForStop(feed, stop, { language: config.language, nowSeconds });

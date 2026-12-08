@@ -67,6 +67,15 @@ export function clearSceneMemory() {
   previousReadings.clear();
 }
 
+/**
+ * Forget the previous reading of one device: the next one starts afresh
+ * (a device in outage, src/devices/outage.js).
+ * @param {string} key the blueprint key
+ */
+export function forgetSceneReading(key) {
+  previousReadings.delete(key);
+}
+
 const isCount = (value) => Number.isFinite(value);
 
 /**

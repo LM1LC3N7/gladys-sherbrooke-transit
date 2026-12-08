@@ -8,11 +8,14 @@
 //   1. nothing to show yet: locate the house in Gladys, or type a stop code;
 //   2. devices waiting: open the Discovery tab and press "Add";
 //   3. everything added: what is watched, and what an operator key would add.
+// Before all that, a source that keeps failing (src/devices/outage.js): the
+// devices then show "Unknown" or 999, and the line says why.
 //
 // Each message fits in a couple of lines of the Configuration screen.
 // -----------------------------------------------------------------------------
 
-import { buildDiscoveredDevices } from './devices/index.js';
+import { buildBlueprints, buildDiscoveredDevices } from './devices/index.js';
+import { alertsUnknownOf, outageOf } from './devices/outage.js';
 import { DEVICE_TYPE as STOP_TYPE } from './devices/stop.js';
 import { DEVICE_TYPE as BIKE_TYPE } from './devices/bikeStation.js';
 import { DEVICE_TYPE as LINES_TYPE } from './devices/lineStatus.js';
@@ -125,6 +128,35 @@ export function describeStatus(gladys, config) {
             fr: ` Sans clé : une clé ${NETWORK.operator} gratuite ajoute le temps réel officiel.`,
           };
 
+  // Devices whose source has not answered for a while (src/devices/outage.js):
+  // said first, and "connected" only while another created device still reads.
+  const createdKeys = buildBlueprints(gladys, config)
+    .filter((blueprint) => created.has(blueprint.deviceExternalId(gladys)))
+    .map((blueprint) => blueprint.key);
+  const outage = outageOf(createdKeys);
+  const alertsDown = alertsUnknownOf(createdKeys).length;
+  const alertsHint =
+    alertsDown > 0
+      ? {
+          en: ` Disruptions unknown on ${alertsDown} stop(s): the ${NETWORK.operator} alerts feed is not read right now.`,
+          fr: ` Perturbations inconnues sur ${alertsDown} arrêt(s) : le flux d’alertes ${NETWORK.operator} n’est pas lu pour l’instant.`,
+        }
+      : { en: '', fr: '' };
+  if (outage.keys.length > 0) {
+    const why = outage.userMessage ?? {
+      en: `${NETWORK.operator} is not answering right now.`,
+      fr: `${NETWORK.operator} ne répond pas pour l’instant.`,
+    };
+    const all = outage.keys.length === createdKeys.length;
+    return {
+      connected: !all,
+      message: {
+        en: `${why.en} ${all ? 'Every device shows' : `${outage.keys.length} device(s) show`} “Unknown” or 999 until the next good read.${alertsHint.en}`,
+        fr: `${why.fr} ${all ? 'Tous les appareils affichent' : `${outage.keys.length} appareil(s) affiche(nt)`} « Inconnu » ou 999 jusqu’à la prochaine bonne lecture.${alertsHint.fr}`,
+      },
+    };
+  }
+
   if (waiting.length > 0) {
     const what = inventory({
       stops: count(waiting, STOP_TYPE),
@@ -134,8 +166,8 @@ export function describeStatus(gladys, config) {
     return {
       connected: true,
       message: {
-        en: `Ready: ${what.en} to add. Open the “Discover” tab of this integration and press “Add”.${keyHint.en}${houseHint.en}`,
-        fr: `Prêt : ${what.fr} à ajouter. Ouvrez l’onglet « Découverte » de cette intégration et cliquez sur « Ajouter ».${keyHint.fr}${houseHint.fr}`,
+        en: `Ready: ${what.en} to add. Open the “Discover” tab of this integration and press “Add”.${keyHint.en}${houseHint.en}${alertsHint.en}`,
+        fr: `Prêt : ${what.fr} à ajouter. Ouvrez l’onglet « Découverte » de cette intégration et cliquez sur « Ajouter ».${keyHint.fr}${houseHint.fr}${alertsHint.fr}`,
       },
     };
   }
@@ -155,8 +187,8 @@ export function describeStatus(gladys, config) {
   return {
     connected: true,
     message: {
-      en: `Connected. Watching ${what.en}${quota.en}${keyHint.en}${houseHint.en}`,
-      fr: `Connecté. Surveille ${what.fr}${quota.fr}${keyHint.fr}${houseHint.fr}`,
+      en: `Connected. Watching ${what.en}${quota.en}${keyHint.en}${houseHint.en}${alertsHint.en}`,
+      fr: `Connecté. Surveille ${what.fr}${quota.fr}${keyHint.fr}${houseHint.fr}${alertsHint.fr}`,
     },
   };
 }

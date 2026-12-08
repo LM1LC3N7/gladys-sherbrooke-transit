@@ -312,15 +312,19 @@ test('a poll publishes the alerts of the stop next to its departures', async () 
   assert.equal(published(gladys, 'departure_1_route')[0].text, '1');
 });
 
-test('alerts that fail are not published, and never stop the departures', async () => {
+test('alerts that fail before any good read are "Inconnu", and never stop the departures', async () => {
   stubFetch({
     '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 3, stopId: '552' }]),
     [ALERTS_PATH]: { status: 500, body: 'oops' },
   });
   const gladys = createFakeGladys();
   await pollDevice(gladys, { external_id: 'transit-stop:552' }, config);
-  assert.equal(published(gladys, 'alert_status').length, 0);
-  assert.equal(published(gladys, 'alert_message').length, 0);
+  // A value left from before a restart must not stand: never a "Normal".
+  assert.deepEqual(
+    published(gladys, 'alert_status').map((state) => state.text),
+    ['Inconnu'],
+  );
+  assert.equal(published(gladys, 'alert_message')[0].text, '');
   assert.equal(published(gladys, 'departure_1_route')[0].text, '1');
 });
 

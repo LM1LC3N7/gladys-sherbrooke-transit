@@ -63,7 +63,8 @@ batch the pushes (one push a day at most, unless asked otherwise).
 ## Layout
 
 ```
-index.js                      SDK wiring only: handlers, connect, status
+index.js                      builds the SDK object and starts src/app.js
+src/app.js                    SDK wiring only: handlers, connect, status (tested in test/app.test.js)
 src/network.js                the network: operator, feeds, key, lines, bike share
 src/config.js                 defaults, type coercion, watch-list mini-syntax, request estimate
 src/api/http.js               fetch with timeout and User-Agent, bounded bodies, Retry-After
@@ -81,7 +82,8 @@ src/devices/suggestions.js    the stops and bike stations closest to the house
 src/devices/stop.js           one device per watched stop
 src/devices/lineStatus.js     the line status device
 src/devices/bikeStation.js    one device per watched bike station
-src/devices/pollSchedule.js   drops the poll ticks inside the configured interval
+src/devices/pollSchedule.js   drops the poll ticks inside the configured interval (monotonic clock)
+src/devices/outage.js         reads that keep failing: unknown states once, status line
 src/devices/stateCache.js     drops the states that did not move since the last read
 src/devices/publish.js        publishes only to the features the created device has
 src/devices/readings.js       last reading per device, shared with the widgets
@@ -90,13 +92,13 @@ src/scenes/triggers.js        scene events, computed between two polls of a devi
 src/scenes/actions.js         scene actions: a fresh read handed to the scene
 src/widgets/index.js          dashboard widgets
 scripts/update-stops.mjs      generates gtfs/ from the static GTFS (ZIP + CSV, no dependency)
-gtfs/                         the stop table, shipped with the image
+gtfs/                         the stop table and the timetable end (calendar.json), shipped with the image
 test/                         node:test suites; helpers: fake SDK, fetch stub, GTFS-RT encoder, fixtures
 docs/en.md, docs/fr.md        user documentation (re-hosted by Gladys)
 gladys-assistant-integration.json   the store manifest
 ```
 
-Keep the separation: `index.js` holds no transit logic, `src/api/` only reads
+Keep the separation: `src/app.js` holds no transit logic, `src/api/` only reads
 the sources, `src/devices/` only turns a reading into features, `src/scenes/`
 and `src/widgets/` only turn a blueprint's `read` into events, outputs and
 cards.

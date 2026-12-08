@@ -92,10 +92,18 @@ that stop.
 - **Alert message**: the STS text (often in French only), empty when all is
   normal.
 
-When the disruptions feed does not answer, is unreadable, or has not moved for
-more than 24 hours, these two values are **not updated**: they keep their last
-known value rather than show "Normal" without knowing. The departures keep
-being read.
+When the disruptions feed cannot be read for 15 minutes, or is unreadable,
+undated or has not moved for more than 24 hours, **Alerts** reads "Unknown"
+and the message is emptied, rather than show "Normal" without knowing; the
+configuration page says so too. A feed missed once leaves the last value for
+those 15 minutes. The departures keep being read.
+
+When the timetable cannot be read three times in a row (or for 5 minutes),
+the stop shows 999, no route and "Timetable unavailable", and the
+configuration page says why, until the next good read. An empty timetable is
+believed at night, but not when the stop has had no departure at all for 36
+hours, nor after the last day of the STS timetable known to the integration:
+the departures are then unknown, not "no departure".
 
 ## Scenes
 
@@ -110,14 +118,14 @@ To react to a disruption, use a condition on the device's **Alerts** value.
 
 ## Troubleshooting
 
-| Message or symptom                           | What to do                                                                                          |
-| -------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| "set the address of your house"              | _Settings → Houses_: place the house on the map, then save the integration configuration again.     |
-| "Gladys did not share your house's position" | Reinstall the integration and accept the access to the position, or type stop numbers.              |
-| Nothing in the Discover tab                  | Read the message of the configuration page: it says what is missing.                                |
-| "Stop … is not in the stop list"             | Check the number on the sign. A brand-new stop comes with the next version of the integration.      |
-| A stop stays at 999                          | No departure scheduled (at night), or a route filter matching none of the routes of the stop.       |
-| The disruptions no longer change             | The STS feed does not answer or is frozen: the integration logs say so. Departures stay up to date. |
+| Message or symptom                           | What to do                                                                                                                                          |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "set the address of your house"              | _Settings → Houses_: place the house on the map, then save the integration configuration again.                                                     |
+| "Gladys did not share your house's position" | Reinstall the integration and accept the access to the position, or type stop numbers.                                                              |
+| Nothing in the Discover tab                  | Read the message of the configuration page: it says what is missing.                                                                                |
+| "Stop … is not in the stop list"             | Check the number on the sign. A brand-new stop comes with the next version of the integration.                                                      |
+| A stop stays at 999                          | No departure scheduled (at night), a route filter matching none of the routes of the stop, or "Timetable unavailable": read the configuration page. |
+| Alerts reads "Unknown"                       | The STS feed does not answer or is frozen: the configuration page and the logs say so. Departures stay up to date.                                  |
 
 ## Rate and limits
 

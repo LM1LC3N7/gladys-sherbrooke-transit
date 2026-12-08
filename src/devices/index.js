@@ -34,7 +34,9 @@ import { createLineStatusBlueprint, DEVICE_TYPE as LINES_TYPE } from './lineStat
 import { createBikeStationBlueprint, DEVICE_TYPE as BIKE_TYPE } from './bikeStation.js';
 import { dueForRead, forgetRead, readFailed } from './pollSchedule.js';
 import { recordReading } from './readings.js';
-import { forgetDeviceStates } from './stateCache.js';
+import { changedStates, forgetDeviceStates } from './stateCache.js';
+import { publishDeviceStates } from './publish.js';
+import { recordReadFailure, recordReadSuccess } from './outage.js';
 import { getTripUpdates, RealtimeApiError, setPolledStops } from '../api/realtime.js';
 import { fetchLineStatus } from '../api/lines.js';
 import { searchStations } from '../api/bikes.js';
@@ -43,7 +45,7 @@ import { describeStop, formatRoutes, TransitousError } from '../api/transitous.j
 import { estimatedDailyRequests, hasApiKey, linesEnabled, parseStopEntry } from '../config.js';
 import { NETWORK } from '../network.js';
 import { getSuggestions } from './suggestions.js';
-import { publishSceneEvents } from '../scenes/triggers.js';
+import { forgetSceneReading, publishSceneEvents } from '../scenes/triggers.js';
 
 const logger = createLogger({ name: 'devices' });
 
@@ -173,9 +175,11 @@ export async function pollDevice(gladys, device, config) {
   try {
     reading = await blueprint.onPoll(gladys, config);
   } catch (err) {
-    readFailed(blueprint.key, intervalMs);
+    readFailed(blueprint.key, intervalMs, undefined, blueprint.retryFloorMs?.(config) ?? 0);
+    await publishOutage(gladys, blueprint, config, err);
     throw err;
   }
+  recordReadSuccess(blueprint.key);
   recordReading(blueprint.key, reading);
   await publishSceneEvents(
     gladys,
@@ -187,20 +191,53 @@ export async function pollDevice(gladys, device, config) {
 }
 
 /**
- * Read a device the user just created or updated, now, and publish all of it:
- * Gladys dropped whatever was sent before the device existed.
+ * Count a failed read and, when it starts an outage (src/devices/outage.js),
+ * publish the "unknown" states of the device once: the last countdown or line
+ * status must not stay on screen as if it were current. The scene memory of
+ * the device is dropped too, so no event compares a reading from before the
+ * hole with one after it. Never throws: the caller rethrows the read error.
+ *
+ * @param {object} gladys
+ * @param {object} blueprint
+ * @param {ReturnType<import('../config.js').normalizeConfig>} config
+ * @param {Error} err
+ */
+async function publishOutage(gladys, blueprint, config, err) {
+  const { entered } = recordReadFailure(blueprint.key, err);
+  if (!entered) return;
+  logger.warn(`${blueprint.key}: no good read for a while, its values are published as unknown`);
+  forgetSceneReading(blueprint.key);
+  if (typeof blueprint.outageStates !== 'function') return;
+  try {
+    const updates = changedStates(blueprint.outageStates(gladys, config));
+    if (updates.length > 0) {
+      await publishDeviceStates(gladys, blueprint.deviceExternalId(gladys), updates);
+    }
+  } catch (publishErr) {
+    logger.warn(`${blueprint.key}: unknown states not published: ${publishErr.message}`);
+  }
+}
+
+/**
+ * Read a device the user just created, now, and publish all of it: Gladys
+ * dropped whatever was sent before the device existed. An updated device
+ * (`readNow: false`) is read when its interval says so, and published whole.
  *
  * @param {object} gladys
  * @param {{ external_id: string }} device
  * @param {ReturnType<import('../config.js').normalizeConfig>} config
+ * @param {{ readNow?: boolean }} [options]
  */
-export async function refreshDeviceNow(gladys, device, config) {
+export async function refreshDeviceNow(gladys, device, config, { readNow = true } = {}) {
   const blueprint = findBlueprintByDevice(gladys, device, config);
   if (!blueprint) {
     return;
   }
   forgetDeviceStates(blueprint.deviceExternalId(gladys));
-  forgetRead(blueprint.key);
+  // An update (a rename, the Discovery "Update" button) is no reason to read
+  // the source out of its interval: the states forgotten above are published
+  // whole by the next read that is due.
+  if (readNow) forgetRead(blueprint.key);
   await pollDevice(gladys, device, config);
 }
 

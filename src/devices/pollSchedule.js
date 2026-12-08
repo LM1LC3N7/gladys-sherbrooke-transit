@@ -18,7 +18,12 @@
 // returns without touching the network.
 // -----------------------------------------------------------------------------
 
+import { monotonicNow } from '../api/backoff.js';
+
 /** @type {Map<string, number>} last read timestamp, per device key. */
+// The times are read on the monotonic clock (src/api/backoff.js): a wall
+// clock set back an hour (NTP, a VM restored) must not hold the reads for an
+// hour, nor a clock set forward let them through early.
 const lastReads = new Map();
 
 // A tick is never perfectly on time: the core fires its scheduler on a timer
@@ -42,7 +47,7 @@ const TOLERANCE_RATIO = 0.9;
  * @param {number} [now] injectable clock, for tests
  * @returns {boolean} true when the caller must read, false to skip this tick
  */
-export function dueForRead(key, intervalMs, now = Date.now()) {
+export function dueForRead(key, intervalMs, now = monotonicNow()) {
   const last = lastReads.get(key);
   if (last !== undefined && now - last < intervalMs * TOLERANCE_RATIO) {
     return false;
@@ -61,18 +66,22 @@ export function dueForRead(key, intervalMs, now = Date.now()) {
 export const RETRY_AFTER_FAILURE_MS = 60_000;
 
 /**
- * Bring the next read of a device forward after a failed one.
+ * Bring the next read of a device forward after a failed one: it is tried
+ * again RETRY_AFTER_FAILURE_MS from now (or after the regular interval when
+ * that one is shorter), but never before `floorMs` (a stop read from
+ * Transitous is never asked again under two minutes, failure or not).
  *
  * @param {string} key stable device key (the blueprint key)
  * @param {number} intervalMs configured refresh interval, in milliseconds
  * @param {number} [now] injectable clock, for tests
+ * @param {number} [floorMs] the shortest wait before the next try
  */
-export function readFailed(key, intervalMs, now = Date.now()) {
-  // Back-date the read so that `dueForRead` says yes RETRY_AFTER_FAILURE_MS
-  // from now (with the same tolerance as a regular tick), or after the
-  // regular interval when that one is shorter.
-  const head = Math.max(0, (intervalMs - RETRY_AFTER_FAILURE_MS) * TOLERANCE_RATIO);
-  lastReads.set(key, now - head);
+export function readFailed(key, intervalMs, now = monotonicNow(), floorMs = 0) {
+  const regular = intervalMs * TOLERANCE_RATIO;
+  const waitMs = Math.max(Math.min(RETRY_AFTER_FAILURE_MS, regular), floorMs);
+  // Date the read so that `dueForRead` says yes `waitMs` from now (in the
+  // future when the floor is longer than the tolerated interval).
+  lastReads.set(key, now - (regular - waitMs));
 }
 
 /**

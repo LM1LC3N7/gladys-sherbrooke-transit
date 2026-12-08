@@ -127,3 +127,8 @@ export function stopRefreshLoop() {
     timer = null;
   }
 }
+
+/** Whether the internal ticker runs (tests of the wiring, src/app.js). */
+export function refreshLoopRunning() {
+  return timer !== null;
+}

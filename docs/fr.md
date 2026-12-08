@@ -97,10 +97,19 @@ lignes à cet arrêt.
 - **Message de perturbation** : le texte de la STS, vide quand tout est
   normal.
 
-Quand le flux des perturbations ne répond pas, est illisible, ou n'a pas bougé
-depuis plus de 24 heures, ces deux valeurs **ne sont pas mises à jour** : elles
-gardent leur dernière valeur connue plutôt que d'afficher « Normal » sans le
-savoir. Les passages continuent d'être lus.
+Quand le flux des perturbations ne peut pas être lu pendant 15 minutes, ou
+qu'il est illisible, sans date ou n'a pas bougé depuis plus de 24 heures,
+**Perturbations** affiche « Inconnu » et le message est vidé, plutôt que
+d'afficher « Normal » sans le savoir ; la page de configuration le dit aussi.
+Un flux manqué une fois laisse la dernière valeur pendant ces 15 minutes. Les
+passages continuent d'être lus.
+
+Quand l'horaire ne peut pas être lu trois fois de suite (ou pendant 5 minutes),
+l'arrêt affiche 999, aucune ligne et « Horaire indisponible », et la page de
+configuration dit pourquoi, jusqu'à la prochaine bonne lecture. Un horaire vide
+est cru la nuit, mais pas quand l'arrêt n'a eu aucun passage depuis 36 heures,
+ni après le dernier jour de l'horaire STS connu de l'intégration : les passages
+sont alors inconnus, pas « aucun passage ».
 
 ## Scènes
 
@@ -116,14 +125,14 @@ Pour réagir à une perturbation, utilisez une condition sur la valeur
 
 ## Dépannage
 
-| Message ou symptôme                                    | Que faire                                                                                                             |
-| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
-| « indiquez l'adresse de votre maison »                 | _Paramètres → Maisons_ : placez la maison sur la carte, puis enregistrez à nouveau la configuration de l'intégration. |
-| « Gladys n'a pas partagé la position de votre maison » | Réinstallez l'intégration et acceptez l'accès à la position, ou tapez des numéros d'arrêt.                            |
-| Rien dans l'onglet Découverte                          | Lisez le message de la page de configuration : il dit ce qui manque.                                                  |
-| « L'arrêt … n'est pas dans la liste des arrêts »       | Vérifiez le numéro sur le panneau. Un arrêt tout nouveau arrive avec la prochaine version de l'intégration.           |
-| Un arrêt reste à 999                                   | Aucun passage prévu (la nuit), ou un filtre de ligne qui ne correspond à aucune ligne de l'arrêt.                     |
-| Les perturbations ne changent plus                     | Le flux de la STS ne répond pas ou est figé : les journaux de l'intégration le disent. Les passages restent à jour.   |
+| Message ou symptôme                                    | Que faire                                                                                                                                                    |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| « indiquez l'adresse de votre maison »                 | _Paramètres → Maisons_ : placez la maison sur la carte, puis enregistrez à nouveau la configuration de l'intégration.                                        |
+| « Gladys n'a pas partagé la position de votre maison » | Réinstallez l'intégration et acceptez l'accès à la position, ou tapez des numéros d'arrêt.                                                                   |
+| Rien dans l'onglet Découverte                          | Lisez le message de la page de configuration : il dit ce qui manque.                                                                                         |
+| « L'arrêt … n'est pas dans la liste des arrêts »       | Vérifiez le numéro sur le panneau. Un arrêt tout nouveau arrive avec la prochaine version de l'intégration.                                                  |
+| Un arrêt reste à 999                                   | Aucun passage prévu (la nuit), un filtre de ligne qui ne correspond à aucune ligne de l'arrêt, ou « Horaire indisponible » : lisez la page de configuration. |
+| Perturbations affiche « Inconnu »                      | Le flux de la STS ne répond pas ou est figé : la page de configuration et les journaux le disent. Les passages restent à jour.                               |
 
 ## Débit et limites
 

@@ -18,7 +18,8 @@
 
 import { createLogger } from '@gladysassistant/integration-sdk';
 import { discardBody, readBoundedJson, request, retryAfterMs } from './http.js';
-import { createBackoff, PausedError } from './backoff.js';
+import { readFileSync } from 'node:fs';
+import { createBackoff, monotonicNow, PausedError } from './backoff.js';
 import { NETWORK } from '../network.js';
 import { normalizeRoute, routeLabel, stopByCode } from './stops.js';
 
@@ -32,9 +33,118 @@ const DESCRIPTION_MAX_AGE_MS = 24 * 60 * 60_000;
 
 /** Error of the Transitous API. */
 export class TransitousError extends Error {
-  constructor(message) {
+  /**
+   * @param {string} message
+   * @param {{ userMessage?: { en: string, fr: string } }} [options] what the
+   *   status line tells the user
+   */
+  constructor(message, { userMessage } = {}) {
     super(message);
     this.name = 'TransitousError';
+    if (userMessage) this.userMessage = userMessage;
+  }
+}
+
+// --- An empty board that is not the night -------------------------------------
+//
+// Transitous answers an empty list both at night and when it has lost the
+// operator's timetable (a feed not renewed: the STS calendar of the stop
+// table ends on a known date). An empty list is "no departure" only while it
+// can be the night; it becomes an error — the departures are unknown — when
+// the stop has had no departure at all for EMPTY_MAX_MS, or when the
+// timetable the operator published has run out (gtfs/calendar.json, written
+// by `npm run update-stops`).
+
+/** The longest an empty board is believed: a night, a Sunday morning. */
+export const EMPTY_MAX_MS = 36 * 60 * 60_000;
+/** The operator's time zone: its service days are local days. */
+export const SERVICE_TIME_ZONE = 'America/Toronto';
+/** A service day ends at 04:00 local (trips after midnight belong to it). */
+const SERVICE_DAY_END_HOURS = 4;
+
+/** @type {string | null | undefined} the last day of the shipped timetable */
+let serviceEnd;
+
+/** The last service day of the timetable shipped in gtfs/, or null. */
+export function timetableEnd() {
+  if (serviceEnd === undefined) {
+    try {
+      const raw = JSON.parse(
+        readFileSync(new URL('../../gtfs/calendar.json', import.meta.url), 'utf8'),
+      );
+      serviceEnd = /^\d{4}-\d{2}-\d{2}$/.test(raw?.serviceEnd) ? raw.serviceEnd : null;
+    } catch {
+      serviceEnd = null;
+    }
+  }
+  return serviceEnd;
+}
+
+/** Replace the end of the timetable (tests; undefined reads the file again). */
+export function setTimetableEnd(value) {
+  serviceEnd = value;
+}
+
+/**
+ * The service day of a wall-clock time, in the operator's time zone
+ * ("2026-12-20"): until 04:00, still the day before.
+ * @param {number} now ms
+ */
+export function serviceDay(now) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: SERVICE_TIME_ZONE,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      hourCycle: 'h23',
+    })
+      .formatToParts(new Date(now))
+      .map(({ type, value }) => [type, value]),
+  );
+  const day = `${parts.year}-${parts.month}-${parts.day}`;
+  if (Number(parts.hour) >= SERVICE_DAY_END_HOURS) return day;
+  // Before 04:00 local: the day before (computed on the date alone, so a
+  // change of time that night does not move it).
+  const previous = new Date(`${day}T12:00:00Z`);
+  previous.setUTCDate(previous.getUTCDate() - 1);
+  return previous.toISOString().slice(0, 10);
+}
+
+/** Whether the shipped timetable has run out at `now` (wall clock, ms). */
+export function timetableOver(now) {
+  const end = timetableEnd();
+  return Boolean(end) && serviceDay(now) > end;
+}
+
+/** @type {Map<string, number>} when (monotonic) a stop's board went empty */
+const emptySince = new Map();
+
+/**
+ * Check an empty board: fine while it can be the night, an error otherwise.
+ * @param {string} code
+ * @param {number} now wall clock, ms
+ */
+function checkEmptyBoard(code, now) {
+  const mono = monotonicNow();
+  if (!emptySince.has(code)) emptySince.set(code, mono);
+  if (timetableOver(now)) {
+    const end = timetableEnd();
+    throw new TransitousError(`No departure at stop ${code}: the timetable ended on ${end}`, {
+      userMessage: {
+        en: `The ${NETWORK.operator} timetable known to the integration ended on ${end}: departures unknown until Transitous has the next one.`,
+        fr: `L’horaire ${NETWORK.operator} connu de l’intégration s’est terminé le ${end} : passages inconnus tant que Transitous n’a pas le suivant.`,
+      },
+    });
+  }
+  if (mono - emptySince.get(code) >= EMPTY_MAX_MS) {
+    throw new TransitousError(`No departure at stop ${code} for 36 hours`, {
+      userMessage: {
+        en: `Transitous has had no ${NETWORK.operator} departure for 36 hours: its timetable may be missing.`,
+        fr: `Transitous n’a plus aucun passage ${NETWORK.operator} depuis 36 h : son horaire manque peut-être.`,
+      },
+    });
   }
 }
 
@@ -46,9 +156,14 @@ export const TRANSITOUS_MAX_BYTES = 1024 * 1024;
 const pauses = createBackoff();
 const RATE_LIMIT_KEY = '*';
 
-async function getJson(path) {
+/**
+ * @param {string} path
+ * @param {string} [pauseKey] what a 5xx pauses: one stop, whatever the number
+ *   of departures asked (the board and the description share it)
+ */
+async function getJson(path, pauseKey = path) {
   const what = `Transitous ${path.split('?')[0]}`;
-  const left = Math.max(pauses.remaining(RATE_LIMIT_KEY), pauses.remaining(path));
+  const left = Math.max(pauses.remaining(RATE_LIMIT_KEY), pauses.remaining(pauseKey));
   if (left > 0) {
     throw new TransitousError(new PausedError(what, left).message);
   }
@@ -60,13 +175,13 @@ async function getJson(path) {
     if (response.status === 429) {
       pauses.fail(RATE_LIMIT_KEY, retryAfterMs(response));
     } else if (response.status >= 500) {
-      pauses.fail(path, retryAfterMs(response));
+      pauses.fail(pauseKey, retryAfterMs(response));
     }
     throw new TransitousError(`${what} answered HTTP ${response.status}`);
   }
   try {
     const payload = await readBoundedJson(response, TRANSITOUS_MAX_BYTES);
-    pauses.succeed(path);
+    pauses.succeed(pauseKey);
     pauses.succeed(RATE_LIMIT_KEY);
     return payload;
   } catch (err) {
@@ -146,9 +261,14 @@ export function tidyHeadsign(headsign, route) {
 async function stopTimesAt(id, count, ids) {
   const payload = await getJson(
     `/v5/stoptimes?stopId=${encodeURIComponent(NETWORK.transitousPrefix + id)}&n=${count}`,
+    `stoptimes:${id}`,
   );
+  // `{}`, or an error object answered with a 200: not an empty board.
+  if (!Array.isArray(payload?.stopTimes)) {
+    throw new TransitousError(`Transitous /v5/stoptimes answered without a stopTimes list`);
+  }
   const departures = [];
-  for (const entry of Array.isArray(payload?.stopTimes) ? payload.stopTimes : []) {
+  for (const entry of payload.stopTimes) {
     if (entry?.cancelled || entry?.tripCancelled) continue;
     const place = entry?.place ?? {};
     if (place.stopId && !ids.has(gtfsId(place.stopId))) continue;
@@ -174,19 +294,24 @@ async function stopTimesAt(id, count, ids) {
  * The next departures of a stop code, from Transitous: the timetable, and the
  * operator's real time where Transitous has it (`realtime: true`).
  *
+ * An empty answer is checked (`checkEmptyBoard`): the night, or an error.
+ *
  * @param {string} code the stop code of the sign
- * @param {{ count?: number }} [options]
+ * @param {{ count?: number, now?: number }} [options] `now`: wall clock, ms
  * @returns {Promise<{ route: string, headsign: string, tripId: string, time: number,
  *   realtime: boolean, delaySeconds: number }[]>}
  */
-export async function stopTimes(code, { count = 10 } = {}) {
+export async function stopTimes(code, { count = 10, now = Date.now() } = {}) {
   const stop = stopByCode(code);
   if (!stop) {
     throw new TransitousError(`Stop ${code} is not in the stop table`);
   }
   const ids = new Set(stop.ids);
   const lists = await Promise.all(stop.query.map((id) => stopTimesAt(id, count, ids)));
-  return lists.flat().sort((a, b) => a.time - b.time);
+  const departures = lists.flat().sort((a, b) => a.time - b.time);
+  if (departures.length === 0) checkEmptyBoard(code, now);
+  else emptySince.delete(code);
+  return departures;
 }
 
 /** @type {Map<string, { at: number, value: object }>} */
@@ -195,6 +320,7 @@ const descriptions = new Map();
 /** Forget every stop description (tests). */
 export function clearTransitousCache() {
   descriptions.clear();
+  emptySince.clear();
 }
 
 /** Forget the pauses after a refusal (tests only: a configuration change must
@@ -226,7 +352,7 @@ export async function describeStop(code, { now = Date.now() } = {}) {
   if (!stop) return null;
   try {
     // Twenty departures cover every route of all but the busiest stops.
-    const departures = await stopTimes(code, { count: 20 });
+    const departures = await stopTimes(code, { count: 20, now });
     // A route may call in both directions at a terminus or on a loop: keep
     // every direction, in order of appearance.
     const byRoute = new Map();
@@ -268,6 +394,9 @@ export function formatRoutes(description) {
     .join(', ');
 }
 
+/** Departures asked for a stop with a route filter. */
+export const FILTERED_COUNT = 40;
+
 /**
  * The upcoming departures of a watched stop from Transitous, in the shape the
  * operator's real-time path produces (src/api/realtime.js `departuresFromFeed`),
@@ -278,7 +407,11 @@ export function formatRoutes(description) {
  */
 export async function scheduledDepartures(stop, { now = Date.now() } = {}) {
   const nowSeconds = Math.floor(now / 1000);
-  const departures = await stopTimes(stop.id, { count: 10 });
+  // The route filter is applied here, after the answer: a filtered stop asks
+  // for more departures, or a route passing every half hour at a busy stop
+  // would never make the first ten.
+  const count = stop.routes.length > 0 ? FILTERED_COUNT : 10;
+  const departures = await stopTimes(stop.id, { count, now });
   return departures
     .filter((departure) => departure.time >= nowSeconds - 30)
     .filter(

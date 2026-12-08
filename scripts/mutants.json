@@ -8,7 +8,7 @@
   {
     "name": "stale alerts feed published",
     "file": "src/api/stopAlerts.js",
-    "from": "if (feed.timestamp !== undefined && nowSeconds - feed.timestamp > ALERTS_STALE_SECONDS) {",
+    "from": "if (nowSeconds - feed.timestamp > ALERTS_STALE_SECONDS) {",
     "to": "if (false) {"
   },
   {
@@ -44,7 +44,7 @@
   {
     "name": "paused feed without the last good read",
     "file": "src/api/stopAlerts.js",
-    "from": "    if (cache) return cache;\n    throw new StopAlertsError",
+    "from": "    if (cache && now - cache.at < ALERTS_UNKNOWN_AFTER_MS) return cache;\n    throw new StopAlertsError",
     "to": "    throw new StopAlertsError"
   },
   {
@@ -80,7 +80,7 @@
   {
     "name": "Transitous 5xx pauses everything",
     "file": "src/api/transitous.js",
-    "from": "pauses.fail(path, retryAfterMs(response));\n    }",
+    "from": "pauses.fail(pauseKey, retryAfterMs(response));\n    }",
     "to": "pauses.fail(RATE_LIMIT_KEY, retryAfterMs(response));\n    }"
   },
   {
@@ -110,8 +110,8 @@
   {
     "name": "unknown alerts published as normal",
     "file": "src/devices/stop.js",
-    "from": "        logger.debug(`Stop ${platformId}: alerts unknown (${err.message})`);\n        return null;",
-    "to": "        return { status: 'normal', count: 0, message: '' };"
+    "from": "        alerts = { status: LINE_STATUS.UNKNOWN, message: '' };",
+    "to": "        alerts = { status: LINE_STATUS.NORMAL, message: '' };"
   },
   {
     "name": "alerts dropped when the board fails",
@@ -160,5 +160,227 @@
     "file": "src/configLoader.js",
     "from": "    if (timer) clearTimer(timer);",
     "to": ""
+  },
+  {
+    "name": "connected not wired",
+    "file": "src/app.js",
+    "from": "gladys.on('connected', () => configLoader.start());",
+    "to": ""
+  },
+  {
+    "name": "disconnected keeps the loop",
+    "file": "src/app.js",
+    "from": "  gladys.on('disconnected', () => {\n    configLoader.stop();\n    stopRefreshLoop();",
+    "to": "  gladys.on('disconnected', () => {\n    configLoader.stop();"
+  },
+  {
+    "name": "disconnected keeps the retry",
+    "file": "src/app.js",
+    "from": "  gladys.on('disconnected', () => {\n    configLoader.stop();",
+    "to": "  gladys.on('disconnected', () => {"
+  },
+  {
+    "name": "shutdown keeps the loop",
+    "file": "src/app.js",
+    "from": "    configLoader.stop();\n    stopRefreshLoop();\n    setOutageListener(null);",
+    "to": "    configLoader.stop();\n    setOutageListener(null);"
+  },
+  {
+    "name": "shutdown keeps the retry",
+    "file": "src/app.js",
+    "from": "    logger.info(`Received ${signal} -> graceful shutdown`);\n    configLoader.stop();",
+    "to": "    logger.info(`Received ${signal} -> graceful shutdown`);"
+  },
+  {
+    "name": "config change keeps the state cache",
+    "file": "src/app.js",
+    "from": "      clearReadings();\n      clearStateCache();",
+    "to": "      clearReadings();"
+  },
+  {
+    "name": "config change keeps the readings",
+    "file": "src/app.js",
+    "from": "      clearPollSchedule();\n      clearReadings();",
+    "to": "      clearPollSchedule();"
+  },
+  {
+    "name": "config change keeps the outages",
+    "file": "src/app.js",
+    "from": "      clearOutages();\n",
+    "to": ""
+  },
+  {
+    "name": "config change does not restart the loop",
+    "file": "src/app.js",
+    "from": "    await reportConnectionStatus();\n    startRefreshLoop(gladys, () => config);",
+    "to": "    await reportConnectionStatus();"
+  },
+  {
+    "name": "afterConnection without the loop",
+    "file": "src/app.js",
+    "from": "      // tick. It comes before the publication on purpose: a publication that\n      // fails must not leave the existing devices without anything\n      // refreshing them.\n      startRefreshLoop(gladys, () => config);",
+    "to": "      // tick."
+  },
+  {
+    "name": "afterConnection keeps the state cache",
+    "file": "src/app.js",
+    "from": "      // only the changes (see src/devices/stateCache.js).\n      clearStateCache();",
+    "to": "      // only the changes (see src/devices/stateCache.js)."
+  },
+  {
+    "name": "onDeviceUpdated not wired",
+    "file": "src/app.js",
+    "from": "  gladys.onDeviceUpdated(afterDeviceChange('updated'));\n",
+    "to": ""
+  },
+  {
+    "name": "onPoll not wired",
+    "file": "src/app.js",
+    "from": "    await pollDevice(gladys, device, config);\n",
+    "to": ""
+  },
+  {
+    "name": "renamed device read out of interval",
+    "file": "src/devices/index.js",
+    "from": "  if (readNow) forgetRead(blueprint.key);",
+    "to": "  forgetRead(blueprint.key);"
+  },
+  {
+    "name": "outage states not published",
+    "file": "src/devices/index.js",
+    "from": "    await publishOutage(gladys, blueprint, config, err);\n",
+    "to": ""
+  },
+  {
+    "name": "outage never lifted",
+    "file": "src/devices/index.js",
+    "from": "  recordReadSuccess(blueprint.key);\n",
+    "to": ""
+  },
+  {
+    "name": "empty Transitous body accepted",
+    "file": "src/api/transitous.js",
+    "from": "  if (!Array.isArray(payload?.stopTimes)) {",
+    "to": "  if (false) {"
+  },
+  {
+    "name": "empty board never checked",
+    "file": "src/api/transitous.js",
+    "from": "  if (departures.length === 0) checkEmptyBoard(code, now);",
+    "to": "  if (false) checkEmptyBoard(code, now);"
+  },
+  {
+    "name": "timetable end ignored",
+    "file": "src/api/transitous.js",
+    "from": "  if (timetableOver(now)) {",
+    "to": "  if (false) {"
+  },
+  {
+    "name": "36 h empty board accepted",
+    "file": "src/api/transitous.js",
+    "from": "  if (mono - emptySince.get(code) >= EMPTY_MAX_MS) {",
+    "to": "  if (false) {"
+  },
+  {
+    "name": "empty count never reset",
+    "file": "src/api/transitous.js",
+    "from": "  else emptySince.delete(code);\n",
+    "to": "\n"
+  },
+  {
+    "name": "service day ends at midnight",
+    "file": "src/api/transitous.js",
+    "from": "  if (Number(parts.hour) >= SERVICE_DAY_END_HOURS) return day;",
+    "to": "  return day;"
+  },
+  {
+    "name": "route filter asks ten",
+    "file": "src/api/transitous.js",
+    "from": "  const count = stop.routes.length > 0 ? FILTERED_COUNT : 10;",
+    "to": "  const count = 10;"
+  },
+  {
+    "name": "5xx pauses per path",
+    "file": "src/api/transitous.js",
+    "from": "    `stoptimes:${id}`,\n",
+    "to": ""
+  },
+  {
+    "name": "alerts never unknown",
+    "file": "src/devices/stop.js",
+    "from": "        if (!unknown) return [];",
+    "to": "        return [];"
+  },
+  {
+    "name": "stale alerts not immediate",
+    "file": "src/devices/stop.js",
+    "from": "err?.unusable === true || ",
+    "to": ""
+  },
+  {
+    "name": "stand-in during a 6 h pause",
+    "file": "src/api/stopAlerts.js",
+    "from": "    if (cache && now - cache.at < ALERTS_UNKNOWN_AFTER_MS) return cache;",
+    "to": "    if (cache) return cache;"
+  },
+  {
+    "name": "alerts header time not required",
+    "file": "src/api/stopAlerts.js",
+    "from": "    if (!Number.isInteger(decoded.timestamp) || decoded.timestamp <= 0) {",
+    "to": "    if (false) {"
+  },
+  {
+    "name": "future alerts header accepted",
+    "file": "src/api/stopAlerts.js",
+    "from": "  if (feed.timestamp > nowSeconds + ALERTS_FUTURE_SECONDS) {",
+    "to": "  if (false) {"
+  },
+  {
+    "name": "304 does not restart the interval",
+    "file": "src/api/stopAlerts.js",
+    "from": "    cache = { ...cache, at };",
+    "to": ""
+  },
+  {
+    "name": "success keeps the alerts pause",
+    "file": "src/api/stopAlerts.js",
+    "from": "  pauses.succeed(FEED_KEY);\n  cache = {",
+    "to": "  cache = {"
+  },
+  {
+    "name": "unreachable not wrapped",
+    "file": "src/api/stopAlerts.js",
+    "from": "    throw new StopAlertsError(`${NETWORK.operator} alerts feed unreachable: ${err.message}`);",
+    "to": "    throw err;"
+  },
+  {
+    "name": "no request timeout",
+    "file": "src/api/http.js",
+    "from": "    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),\n",
+    "to": ""
+  },
+  {
+    "name": "schedule on the wall clock",
+    "file": "src/devices/pollSchedule.js",
+    "from": "export function dueForRead(key, intervalMs, now = monotonicNow()) {",
+    "to": "export function dueForRead(key, intervalMs, now = Date.now()) {"
+  },
+  {
+    "name": "retry floor ignored",
+    "file": "src/devices/pollSchedule.js",
+    "from": "  const waitMs = Math.max(Math.min(RETRY_AFTER_FAILURE_MS, regular), floorMs);",
+    "to": "  const waitMs = Math.min(RETRY_AFTER_FAILURE_MS, regular);"
+  },
+  {
+    "name": "status line ignores outages",
+    "file": "src/status.js",
+    "from": "  if (outage.keys.length > 0) {",
+    "to": "  if (false) {"
+  },
+  {
+    "name": "category not transport",
+    "file": "gladys-assistant-integration.json",
+    "from": "\"categories\": [\"transport\"]",
+    "to": "\"categories\": [\"services\"]"
   }
 ]

@@ -20,26 +20,50 @@
   the shared code is the gladys-rtc-quebec one (only `src/network.js`
   differs), plus `src/api/backoff.js`, the bounded reads of `src/api/http.js`
   and the Transitous pauses.
-- **Unknown stays unknown.** A failing, empty, oversized, unreadable or stale
-  (header older than 24 h: the STS rewrites the file irregularly, unchanged
-  for 40 min at least on 2026-12-08) alerts feed publishes nothing; "Normal" is only
-  published from a fresh feed read whole.
+- **Unknown stays unknown (review r1, I2, M1).** An empty, oversized,
+  unreadable, undated, dated more than 10 min ahead, or stale (header older
+  than 24 h: the STS rewrites the file irregularly, unchanged for 40 min at
+  least on 2026-12-08) alerts feed publishes "Inconnu" with no message at
+  once; a feed missed once leaves the last status until 15 min after the last
+  good read (200 or 304), then "Inconnu". During a pause the last good feed
+  stands in for those 15 min only. "Normal" is only published from a fresh
+  feed read whole. The status line counts the stops with unknown alerts.
+- **Outage (review r1, I2).** 3 failed reads in a row (or 5 min) of a stop
+  publish 999, no route and "Horaire indisponible" once
+  (`src/devices/outage.js`, same as gladys-york-region-transit), drop the
+  scene memory of the device and say it in the status line ("connected" only
+  while another created device still reads).
+- **Wiring (review r1, I3).** `src/app.js` (`createApp`), tested on a fake
+  Gladys in `test/app.test.js`; `index.js` only builds the SDK object. No read
+  before the configuration; a configuration saved again unchanged and a
+  device renamed read nothing out of their interval.
+- **Clock (review r1, I5).** The poll schedule and the outages read the
+  monotonic clock of `src/api/backoff.js`; a failed read is retried after
+  1 min, never under the 2 min floor of Transitous (M2).
 - **Rates.** Alerts: one request for every stop, at most every 5 minutes,
   with `If-None-Match` / `If-Modified-Since` (the STS answers with ETag and
   Last-Modified; observed rewrite: a few minutes to tens of minutes).
   Transitous: unchanged (120 s floor per stop).
+- **Category** `transport` (store validator `src/constants.js`, review r1 I4).
 - **Pauses in memory only.** 429 / 5xx pause the source (Retry-After at
   least, 60 s doubling to 6 h, monotonic clock). The integration keeps
   nothing in /data (like its sister repositories): a restart costs at most
   one request per source before the server says again how long to wait. A
   429 from Transitous pauses every Transitous request; a 5xx only the stop it
   answered.
-- **"999" / "Aucun passage à venir"** on a successful timetable read without
-  departure (shared behaviour of the sister integrations): an empty board
-  read whole from Transitous is the night, not an unknown. A failed read
-  publishes nothing. Risk noted: if Transitous loses the STS feed (the
-  published GTFS calendar ends 2026-12-20), boards would read empty rather
-  than fail; worth a guard on Transitous' feed validity in a later version.
+- **"999" / "Aucun passage à venir" only while it can be the night (review
+  r1, I1).** A Transitous body without a `stopTimes` list (`{}`, an error
+  object) is an error. An empty list is "no departure" until the stop has had
+  no departure at all for 36 h (monotonic), or until the service day (04:00
+  America/Toronto) passes the last day of the STS calendar shipped in
+  `gtfs/calendar.json` (2026-12-20, set by hand from the published calendar
+  on 2026-12-08; `npm run update-stops` now writes it from calendar.txt /
+  calendar_dates.txt): then a `TransitousError`, which becomes an outage.
+  **Regenerate gtfs/ with the next STS calendar** before 2026-12-20, or every
+  empty board after that date is "Horaire indisponible".
+- **Route filter (M5).** A filtered stop asks Transitous for 40 departures
+  (10 without a filter). A 5xx pauses the stop (`stoptimes:<id>`), whatever
+  the number asked (M6).
 - **No logo.** No STS press page or brand kit for third parties was found;
   the STS graphic standards guide (2021, now offline) governs the use of its
   logo and name, and Données Québec's CC BY 4.0 covers the data, not the

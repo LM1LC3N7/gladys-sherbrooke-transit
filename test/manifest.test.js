@@ -88,8 +88,8 @@ test('every poll frequency is configurable and bounded', () => {
 
 // The controlled vocabulary of the integration catalog
 // (`INTEGRATION_CATALOG_CATEGORIES` in the Gladys core, mirrored by the store
-// indexer). A key outside this list is dropped when the manifest is indexed:
-// there is no "transport" shelf, `services` is the one for online services.
+// indexer, ~/code/ref/integration-store src/constants.js). A key outside this
+// list is dropped when the manifest is indexed.
 const INTEGRATION_CATALOG_CATEGORIES = [
   'climate',
   'lighting',
@@ -103,7 +103,16 @@ const INTEGRATION_CATALOG_CATEGORIES = [
   'notifications',
   'assistants',
   'services',
+  // Added when the store passed 750 integrations (catalog categories § 3).
+  'transport',
+  'vehicles',
+  'servers',
+  'leisure',
 ];
+
+test('a transit integration sits on the transport shelf', () => {
+  assert.deepEqual(manifest.categories, ['transport']);
+});
 
 test('every declared category exists in the Gladys catalog vocabulary', () => {
   for (const category of manifest.categories) {
