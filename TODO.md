@@ -98,3 +98,7 @@
 
 - Watch the STS TripUpdates; switch to real time when they move again.
 - A scene trigger "stop disrupted / back to normal" on `alert_status`.
+
+## Next patch
+
+Review r3 minors: test the 6 h belief bound, test later.some for multi-platform stops, during a lost timetable a failed read costs 2 requests (about 1/min per stop).
