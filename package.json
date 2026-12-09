@@ -1,6 +1,6 @@
 {
   "name": "gladys-sherbrooke-transit",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "Gladys Assistant external integration for the STS, Sherbrooke: next bus departures and stop disruptions.",
   "type": "module",
