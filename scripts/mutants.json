@@ -412,5 +412,11 @@
     "file": "src/app.js",
     "from": "    setOutageListener(null);\n  });",
     "to": "  });"
+  },
+  {
+    "name": "the localized title is read as a plain text",
+    "file": "src/widgets/index.js",
+    "from": "name !== null && typeof name === 'object'",
+    "to": "false"
   }
 ]
