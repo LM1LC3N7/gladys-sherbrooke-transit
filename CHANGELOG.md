@@ -10,6 +10,8 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-10
+
 ### Fixed
 
 - Line status widget: the title showed "[object Object]".
@@ -42,6 +44,7 @@ the notes of the version's GitHub Release.
 - A configuration that Gladys fails to hand over at connection is asked again,
   10 s doubling to 5 minutes, with a status line that says so.
 
-[Unreleased]: https://github.com/LM1LC3N7/gladys-sherbrooke-transit/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/LM1LC3N7/gladys-sherbrooke-transit/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/LM1LC3N7/gladys-sherbrooke-transit/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/LM1LC3N7/gladys-sherbrooke-transit/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/LM1LC3N7/gladys-sherbrooke-transit/releases/tag/v0.1.1
