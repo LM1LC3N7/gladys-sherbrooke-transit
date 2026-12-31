@@ -18,7 +18,7 @@ import { clearPollSchedule, dueForRead } from '../src/devices/pollSchedule.js';
 import { changedStates, clearStateCache } from '../src/devices/stateCache.js';
 import { clearReadings, recordReading, sharedReading } from '../src/devices/readings.js';
 import { clearOutages, outageOf, recordReadFailure } from '../src/devices/outage.js';
-import { clearSceneMemory } from '../src/scenes/triggers.js';
+import { clearSceneMemory, publishSceneEvents } from '../src/scenes/triggers.js';
 import { clearStopAlerts } from '../src/api/stopAlerts.js';
 import { clearTransitousCache, clearTransitousPauses } from '../src/api/transitous.js';
 import { clearSuggestions } from '../src/devices/suggestions.js';
@@ -329,4 +329,30 @@ test('onPoll reads a due device; a renamed device is not read, a created one is'
   assert.equal(boardReads(calls), before + 2);
   assert.ok(gladys.published.length > published, 'the created device is published whole');
   assert.equal(gladys.connectionStatuses.length, statuses + 1, 'the status line is told');
+});
+
+test('a changed configuration forgets the readings, not the buses already announced', async () => {
+  const gladys = wiredGladys();
+  feeds();
+  createApp({ gladys, logger: silent, timers: manualTimers() });
+  await gladys.handlers.configUpdated(RAW_CONFIG);
+  const blueprint = { key: 'stop', type: 'transit-stop', deviceExternalId: () => 'stop' };
+  const events = [];
+  const scenes = { publishSceneEvent: async (key, data) => events.push(data.threshold) };
+  const read = (minutes) => {
+    const time = Date.now() / 1000 + minutes * 60;
+    return publishSceneEvents(scenes, blueprint, 'Stop', [
+      { run: 'A', passage: 'A', route: '1', minutes, time },
+    ]);
+  };
+  await read(6);
+  await read(4);
+  assert.deepEqual(events, ['5']);
+  await read(6);
+  await gladys.handlers.configUpdated({ ...RAW_CONFIG, max_departures: 2 });
+  await read(2);
+  assert.deepEqual(events, ['5'], 'nothing to compare the first reading with');
+  await read(6);
+  await read(4);
+  assert.deepEqual(events, ['5']);
 });

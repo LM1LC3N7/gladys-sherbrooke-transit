@@ -24,7 +24,7 @@ import { startRefreshLoop, stopRefreshLoop } from './devices/refreshLoop.js';
 import { clearRealtimeCache } from './api/realtime.js';
 import { clearBikeCache } from './api/bikes.js';
 import { createConfigLoader } from './configLoader.js';
-import { clearSceneMemory } from './scenes/triggers.js';
+import { forgetSceneReadings } from './scenes/triggers.js';
 import { SCENE_ACTIONS } from './scenes/actions.js';
 import { WIDGETS } from './widgets/index.js';
 
@@ -129,7 +129,7 @@ export function createApp({ gladys, logger, timers = globalThis }) {
       clearReadings();
       clearStateCache();
       clearPublishReports();
-      clearSceneMemory();
+      forgetSceneReadings();
       clearOutages();
     }
     // Saved again unchanged: no cache is dropped (no read out of its

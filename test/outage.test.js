@@ -210,7 +210,7 @@ test('a departure on the board ends the belief: the next empty board is probed a
     '/v5/stoptimes': (href) => {
       const time = new URL(href).searchParams.get('time');
       requests.push(time);
-      return motis(time === null ? board : [local(16, 12)]).route(href);
+      return motis(time === null ? board : [local(16, 12)], { clock: () => now }).route(href);
     },
   });
   assert.deepEqual(await stopTimes('5100', { now }), []);
@@ -434,8 +434,10 @@ test('Transitous 403 and alerts 500: 999, no route, "Horaire indisponible", stat
 
 test('an outage drops the scene memory: no event compares before and after the hole (M2)', async () => {
   const gladys = createdGladys();
+  const start = Date.now();
+  // The same passage of the timetable, 7.5 minutes away, then closer.
   const board = (minutes) => ({
-    '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes }]),
+    '/v5/stoptimes': stopTimesPayload(start, [{ minutes: 7.5, delayMinutes: minutes - 7.5 }]),
     [ALERTS_PATH]: alertsFeed(Date.now(), []),
   });
   stubFetch(board(7.5));

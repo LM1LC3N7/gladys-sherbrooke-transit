@@ -10,6 +10,24 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+### Fixed
+
+- "Departure approaching" trigger: it fires once per departure and threshold. It could start a scene
+  several times for one bus at a quiet stop, when the timetable also lists the same trip of the next
+  days. An outage or a changed configuration does not announce the same bus again.
+- The same trigger: a bus missing from one refresh, just when it crosses the threshold, now fires at
+  the next one.
+- The same trigger: a bus calling at two quays of a station that share one stop code, less than 10
+  minutes apart, is announced once. A loop back at the stop later is announced again.
+- The same trigger: a bus missing from the board, then back on it just after its departure, is not
+  announced any more.
+
+### Security
+
+- `ws` 8.23.4 in the lock (GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr,
+  GHSA-8862-65x6-997w, GHSA-25qv-j4h4-x525; dependency of the integration SDK);
+  the development tools updated there too (`npm audit`: 0).
+
 ## [0.1.3] - 2026-12-10
 
 ### Fixed

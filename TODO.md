@@ -2,6 +2,10 @@
 
 ## Decisions
 
+- **"Departure approaching" (2026-12-31)**: `src/scenes/triggers.js` follows a
+  passage: one run, its calls less than 10 minutes apart when the code covers
+  several stops. The memory is lost at a restart. An event Gladys refuses is not
+  sent again. Timetable only today.
 - **Version 0.1.0** set by hand (package.json, lock, manifest, `docker_image`);
   the Release workflow bumps from there.
 - **No real time for the departures.** The STS TripUpdates and

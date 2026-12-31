@@ -20,8 +20,13 @@ import {
   SCENE_TRIGGERS,
 } from '../src/scenes/triggers.js';
 import { SCENE_ACTIONS } from '../src/scenes/actions.js';
-import { clearTransitousCache, clearTransitousPauses } from '../src/api/transitous.js';
+import {
+  clearTransitousCache,
+  clearTransitousPauses,
+  scheduledDepartures,
+} from '../src/api/transitous.js';
 import { LINE_STATUS } from '../src/api/lines.js';
+import { NETWORK } from '../src/network.js';
 
 const config = normalizeConfig({ stops: '5100', language: 'fr' });
 
@@ -35,17 +40,63 @@ beforeEach(() => {
 });
 afterEach(() => restoreFetch());
 
-const bus = (tripId, minutes, route = '1') => ({ tripId, route, minutes });
+const NOW = Date.UTC(2027, 0, 5, 11) / 1000;
+const bus = (run, minutes) => ({
+  run,
+  passage: run,
+  route: 'R',
+  minutes,
+  time: NOW + minutes * 60,
+});
 
-test('a bus is followed by its trip: every threshold it crosses fires once', () => {
-  assert.deepEqual(
-    departureCrossings([bus('A', 11)], [bus('A', 4)]).map((crossing) => crossing.threshold),
-    [5, 10],
+/** The thresholds that fire, read after read. */
+const crossed = (...boards) => {
+  const passages = [];
+  return boards.map((board) =>
+    departureCrossings(passages, board, NOW).map(({ threshold }) => threshold),
   );
+};
+
+test('a bus is followed by its passage: every threshold it crosses fires once', () => {
+  assert.deepEqual(crossed([bus('A', 11)], [bus('A', 4)]), [[], [5, 10]]);
+  assert.deepEqual(crossed([bus('A', 6)], [bus('A', 5)]), [[], [5]]);
   // The next bus taking the place of the one that left is not a crossing.
-  assert.deepEqual(departureCrossings([bus('A', 1)], [bus('B', 9)]), []);
-  // A bus appearing on the board did not approach.
-  assert.deepEqual(departureCrossings([], [bus('A', 2)]), []);
+  assert.deepEqual(crossed([bus('A', 1)], [bus('B', 9)]), [[], []]);
+  // A bus appearing on the board did not approach; put off, then it does.
+  assert.deepEqual(crossed([], [bus('A', 2)], [bus('A', 4)], [bus('A', 3)]), [[], [], [], [3]]);
+  // Without a trip it cannot be followed.
+  assert.deepEqual(crossed([bus(undefined, 11)], [bus(undefined, 4)]), [[], []]);
+});
+
+test('an estimate going back and forth, or missing once, is one bus', () => {
+  assert.deepEqual(crossed([bus('A', 6)], [bus('A', 5)], [bus('A', 6)], [bus('A', 5)]), [
+    [],
+    [5],
+    [],
+    [],
+  ]);
+  assert.deepEqual(crossed([bus('A', 6)], [], [bus('A', 4)]), [[], [], [5]]);
+});
+
+test('the same trip on another day is another bus', () => {
+  const at = (minutes, now) => ({ ...bus('A', minutes), time: now + minutes * 60 });
+  const passages = [];
+  const read = (now, ...minutes) =>
+    departureCrossings(
+      passages,
+      minutes.map((wait) => at(wait, now)),
+      now,
+    ).map(({ threshold }) => threshold);
+  // Today's and tomorrow's, listed together.
+  assert.deepEqual(read(NOW, 6, 1446), []);
+  assert.deepEqual(read(NOW + 60, 5, 1445), [5]);
+  assert.deepEqual(read(NOW + 120, 4, 1444), []);
+  assert.equal(passages.length, 2);
+  // A day later, tomorrow's is the one that approached.
+  assert.deepEqual(read(NOW + 86_400, 6), [10, 15]);
+  assert.deepEqual(read(NOW + 86_460, 5), [5]);
+  // The one of the day before is forgotten.
+  assert.equal(passages.length, 1);
 });
 
 test('line events: one per line whose status changed, unknown is a hole', () => {
@@ -93,11 +144,15 @@ test('bike station events', () => {
 
 test('the departure trigger follows the trips of the timetable', async () => {
   const gladys = createFakeGladys();
-  const at = (minutes) => ({ '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes }]) });
-  stubFetch(at(7.5));
+  const now = Date.now();
+  // The same passage of the timetable, 7.5 then 4.5 minutes away.
+  const at = (delayMinutes) => ({
+    '/v5/stoptimes': stopTimesPayload(now, [{ minutes: 7.5, delayMinutes }]),
+  });
+  stubFetch(at(0));
   await pollDevice(gladys, { external_id: 'transit-stop:5100' }, config);
   restoreFetch();
-  stubFetch(at(4.5));
+  stubFetch(at(-3));
   clearPollSchedule();
   clearTransitousCache();
   clearTransitousPauses();
@@ -115,6 +170,54 @@ test('the departure trigger follows the trips of the timetable', async () => {
       },
     },
   ]);
+});
+
+test('the timetable: the same trip on several days, or twice in one run', async () => {
+  const start = NOW * 1000;
+  const once = [15, 10, 5, 3, 2, 1];
+  /** `late`: the seconds the bus loses a minute; `edit` changes an entry. */
+  const thresholds = async (days, waits, minutes, { late = 0, edit = () => {} } = {}) => {
+    const payload = stopTimesPayload(
+      start,
+      waits.map((wait) => ({ minutes: wait })),
+    );
+    // One trip_id, as Transitous writes it.
+    payload.stopTimes.forEach((entry, index) => {
+      entry.tripId = `${days[index]}_06:02_${NETWORK.transitousPrefix}13389030`;
+      edit(entry);
+    });
+    const passages = [];
+    const fired = [];
+    for (let minute = 0; minute <= minutes; minute += 1) {
+      const now = start + minute * 60_000;
+      for (const [index, { place }] of payload.stopTimes.entries()) {
+        const due = start + waits[index] * 60_000 + minute * late * 1000;
+        place.departure = new Date(due).toISOString();
+      }
+      restoreFetch();
+      // A stop known under several ids: the first one answers.
+      let asked = 0;
+      stubFetch({
+        '/v5/stoptimes': () => ((asked += 1) === 1 ? payload : { stopTimes: [] }),
+      });
+      const departures = await scheduledDepartures({ id: '5100', routes: [] }, { now });
+      fired.push(...departureCrossings(passages, departures, now / 1000));
+    }
+    restoreFetch();
+    return fired.map(({ threshold }) => threshold);
+  };
+  assert.deepEqual(await thresholds(['20270105', '20270106'], [17.5, 1457.5], 20), once);
+  assert.deepEqual(await thresholds(['20270105', '20270105'], [17.5, 47.5], 20), once);
+  const loop = [['20270105', '20270105'], [17.5, 47.5], 50];
+  assert.deepEqual(await thresholds(...loop), [...once, ...once]);
+  // Without the scheduled time, the calls are told apart as well.
+  const edit = ({ place }) => delete place.scheduledDeparture;
+  assert.deepEqual(await thresholds(...loop, { edit }), [...once, ...once]);
+  // A bus getting later and later keeps its passage.
+  assert.deepEqual(await thresholds(['20270105'], [7.5], 12, { late: 20 }), [5, 3, 2, 1]);
+  // Without a trip a bus cannot be followed.
+  const noTrip = (entry) => delete entry.tripId;
+  assert.deepEqual(await thresholds(...loop, { edit: noTrip }), []);
 });
 
 test('scene action get_next_departures reads now and filters by route', async () => {
