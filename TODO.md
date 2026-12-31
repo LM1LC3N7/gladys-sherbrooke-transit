@@ -123,3 +123,5 @@
 Review r3 minors: test the 6 h belief bound, test later.some for multi-platform stops, during a lost timetable a failed read costs 2 requests (about 1/min per stop).
 
 The 10 stops removed by the STS are still offered by the search (src/api/stops.js; `keepKeys` does not mark them).
+
+Next patch: the next bus several days away reads « ~5200 min » (summary, widget, scene action): see _lots/hors-lot/review-voisins-r1.md
