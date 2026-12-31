@@ -10,6 +10,9 @@
 - **A code of several stop_ids**: one unknown at Transitous (404) leaves an incomplete list, said so
   (as gladys-hamilton-transit); nothing at the others is an error, not "no departure". No code of the
   table is asked by several ids today.
+- **Only the stop itself (2026-12-31)**: `radius=5&exactRadius=true`, as gladys-hamilton-transit. Without it
+  Transitous answers for the stops around too, within the `n` departures asked. The three stations
+  (6000, 7000, 8000) have no departure of their own and are still asked with the stops around.
 - **"Departure approaching" (2026-12-31)**: `src/scenes/triggers.js` follows a
   passage: one run, its calls less than 10 minutes apart when the code covers
   several stops. The memory is lost at a restart. An event Gladys refuses is not

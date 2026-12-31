@@ -94,6 +94,22 @@ test('an id Transitous does not know does not hide the others: the list is incom
   assert.equal((await stopTimes('6000', { now: NOW })).incomplete, null);
 });
 
+test('a code asked by each of its ids is no station: each one answers for itself', async () => {
+  const exact = (calls) => calls.map(({ url }) => new URL(url).searchParams.get('exactRadius'));
+  STATION.query = [...STATION.ids];
+  const each = answer(Object.fromEntries(STATION.ids.map((id) => [id, buses(NOW)])));
+  await stopTimes('6000', { now: NOW });
+  assert.deepEqual(
+    exact(each),
+    STATION.ids.map(() => 'true'),
+  );
+  restoreFetch();
+  STATION.query = QUERY;
+  const station = answer({ 6000: buses(NOW) });
+  await stopTimes('6000', { now: NOW });
+  assert.deepEqual(exact(station), [null]);
+});
+
 test('no departure at the ids it knows: the next ones are unknown, not absent', async () => {
   const calls = answer({ 6100: GONE, 6000: { stopTimes: [] } });
   const unknown = (err) => {

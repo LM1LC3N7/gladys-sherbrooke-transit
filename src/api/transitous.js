@@ -173,17 +173,16 @@ const NOTHING_KNOWN = {
 /**
  * Check an empty board by a second request at noon of the next service day:
  * departures then, it is the night; none, an error.
- * @param {{ code: string, query: string[] }} stop
+ * @param {{ code: string, ids: string[], query: string[] }} stop
  * @param {number} count
- * @param {Set<string>} ids
  * @param {number} now wall clock, ms
  */
-async function checkEmptyBoard(stop, count, ids, now) {
+async function checkEmptyBoard(stop, count, now) {
   const { code } = stop;
   if (monotonicNow() < (nightUntil.get(code) ?? -Infinity)) return;
   nightUntil.delete(code);
   const at = nextServiceNoon(now);
-  const later = await Promise.all(stop.query.map((id) => stopTimesAt(id, count, ids, at)));
+  const later = await Promise.all(stop.query.map((id) => stopTimesAt(id, count, stop, at)));
   if (later.some((departures) => departures.length > 0)) {
     nightUntil.set(code, monotonicNow() + NIGHT_BELIEVED_MS);
     return;
@@ -310,22 +309,36 @@ export function tidyHeadsign(headsign, route) {
   return value.replace(/^to\s+/i, '').trim() || String(headsign ?? '').trim();
 }
 
+// Only the stop itself: by default Transitous answers for the stops around it
+// too (the other quays, the next crossing), and a busy one fills the answer: the
+// quiet stop next to it would read as empty.
+const THIS_STOP_ONLY = '&radius=5&exactRadius=true';
+
+/**
+ * Whether a code stands for a whole station: asked by one id, its buses leave
+ * from others. Asked alone, that id has no departure of its own.
+ * @param {{ ids: string[], query: string[] }} stop
+ */
+const isStation = (stop) => stop.ids.length > stop.query.length;
+
 /**
  * The next departures at one Transitous stop id, restricted to the GTFS stops
- * of the code: Transitous answers for every stop of a station group (the bus
- * bays around a SkyTrain station), and the sign of bay 2 is not the sign of
- * bay 1.
+ * of the code: a station is asked with the stops around it, and some of them
+ * are not its quays.
  * @param {string} id GTFS stop_id (a station answers for its platforms)
  * @param {number} count
- * @param {Set<string>} ids the GTFS stop_ids the departures may leave from
+ * @param {{ ids: string[], query: string[] }} stop the code: the GTFS stop_ids the
+ *   departures may leave from, and the ones asked
  * @param {number} [at] wall clock, ms: the departures from then (default: now)
  */
-async function stopTimesAt(id, count, ids, at) {
+async function stopTimesAt(id, count, stop, at) {
+  const ids = new Set(stop.ids);
   // `time`: RFC 3339 date-time, whole seconds.
   const time =
     at === undefined ? '' : `&time=${new Date(at).toISOString().replace(/\.\d{3}Z$/, 'Z')}`;
   const payload = await getJson(
-    `/v5/stoptimes?stopId=${encodeURIComponent(NETWORK.transitousPrefix + id)}&n=${count}${time}`,
+    `/v5/stoptimes?stopId=${encodeURIComponent(NETWORK.transitousPrefix + id)}&n=${count}${time}` +
+      (isStation(stop) ? '' : THIS_STOP_ONLY),
     `stoptimes:${id}`,
   );
   // `{}`, or an error object answered with a 200: not an empty board.
@@ -363,9 +376,8 @@ async function stopTimesAt(id, count, ids, at) {
 }
 
 /**
- * Each departure once. Transitous answers for the stops around the one asked: two
- * ids of a code list the same departures. One run at one scheduled time is one
- * departure; two buses are two runs.
+ * Each departure once: two ids of a code drawn at the same place list the same
+ * departures. One run at one scheduled time is one departure; two buses are two runs.
  * @template {{ run?: string, passage?: string }} T
  * @param {T[]} departures
  * @returns {T[]}
@@ -384,13 +396,12 @@ function eachOnce(departures) {
  * The board of a code covering several stop_ids. One that Transitous does not know
  * (404: the GTFS numbered it anew) does not hide the others: the board says it is
  * incomplete. Any other failure is one of the whole stop, read again soon.
- * @param {{ query: string[] }} stop
+ * @param {{ ids: string[], query: string[] }} stop
  * @param {number} count
- * @param {Set<string>} ids
  * @returns {Promise<{ departures: object[], incomplete: { en: string, fr: string } | null }>}
  */
-async function readPlatforms(stop, count, ids) {
-  const answers = await Promise.allSettled(stop.query.map((id) => stopTimesAt(id, count, ids)));
+async function readPlatforms(stop, count) {
+  const answers = await Promise.allSettled(stop.query.map((id) => stopTimesAt(id, count, stop)));
   const failures = answers
     .filter(({ status }) => status === 'rejected')
     .map(({ reason }) => reason);
@@ -426,10 +437,9 @@ export async function stopTimes(code, { count = 10, now = Date.now() } = {}) {
   if (!stop) {
     throw new TransitousError(`Stop ${code} is not in the stop table`);
   }
-  const ids = new Set(stop.ids);
-  const { departures, incomplete } = await readPlatforms(stop, count, ids);
+  const { departures, incomplete } = await readPlatforms(stop, count);
   departures.sort((a, b) => a.time - b.time);
-  if (departures.length === 0) await checkEmptyBoard(stop, count, ids, now);
+  if (departures.length === 0) await checkEmptyBoard(stop, count, now);
   else nightUntil.delete(stop.code);
   return { departures, incomplete };
 }

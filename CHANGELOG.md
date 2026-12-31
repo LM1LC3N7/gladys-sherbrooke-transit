@@ -10,6 +10,14 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+### Fixed
+
+- A quiet stop next to a busy one, or a quay of a station, was said to have no timetable ("Transitous has
+  no STS departure at this stop") or missed departures: Transitous also answered for the stops around it,
+  whose buses filled the list. Only the stop itself is asked now, for instance 2273 (13e av. Nord / du
+  24-Juin), 8003 (Carrefour de l'Estrie, Quai C) and 6004 (Station du Cégep, Quai D). The routes shown with a
+  suggested stop no longer miss some for the same reason. The number of requests does not change.
+
 ## [0.1.4] - 2026-12-31
 
 ### Fixed

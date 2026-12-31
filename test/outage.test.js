@@ -634,9 +634,9 @@ test('every request carries the 10 s timeout', async () => {
 test('a stop with a route filter asks for more departures', async () => {
   const calls = stubFetch({ '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 3 }]) });
   await scheduledDepartures({ id: '5100', routes: ['7'] });
-  assert.match(calls[0].url, new RegExp(`&n=${FILTERED_COUNT}$`));
+  assert.match(calls[0].url, new RegExp(`&n=${FILTERED_COUNT}&`));
   await scheduledDepartures({ id: '5100', routes: [] });
-  assert.match(calls[1].url, /&n=10$/);
+  assert.match(calls[1].url, /&n=10&/);
 });
 
 test('a 5xx on the board pauses the description of the same stop, and back', async () => {

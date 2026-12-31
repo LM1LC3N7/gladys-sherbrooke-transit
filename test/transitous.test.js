@@ -79,6 +79,44 @@ test('the departures: route labels from the table, other bays and termini droppe
   );
 });
 
+/**
+ * Transitous at a crossing: it answers for the stops around too, soonest first and
+ * `n` at most, unless asked for this stop only (as measured on 2026-12-31).
+ */
+const crossing = (own, around) => (href) => {
+  const query = new URL(href).searchParams;
+  const alone = query.get('radius') === '5' && query.get('exactRadius') === 'true';
+  const listed = [...own, ...(alone ? [] : around)].sort((a, b) => a.minutes - b.minutes);
+  return stopTimesPayload(NOW, listed.slice(0, Number(query.get('n'))));
+};
+const every3Minutes = (stopId) =>
+  Array.from({ length: 30 }, (_, i) => ({ minutes: 1 + 3 * i, stopId }));
+
+test('a quiet stop next to a busy one shows its own departures, in one request', async () => {
+  const quiet = [{ minutes: 125, stopId: '2273' }];
+  const calls = stubFetch({ '/v5/stoptimes': crossing(quiet, every3Minutes('242')) });
+  const { departures } = await scheduledDepartures({ id: '2273', routes: [] }, { now: NOW });
+  assert.deepEqual(
+    departures.map(({ minutes }) => minutes),
+    [125],
+  );
+  assert.equal(calls.length, 1);
+  assert.equal(formatRoutes(await describeStop('2273', { now: NOW })), '1 → Carrefour Estrie');
+});
+
+test('a station has no departure of its own: it is asked with its quays', async () => {
+  for (const [code, quay] of [
+    ['6000', '6004'],
+    ['7000', '7002'],
+    ['8000', '8003'],
+  ]) {
+    const calls = stubFetch({ '/v5/stoptimes': crossing([], [{ minutes: 6, stopId: quay }]) });
+    assert.equal((await stopTimes(code, { now: NOW })).departures.length, 1);
+    assert.equal(calls.length, 1);
+    restoreFetch();
+  }
+});
+
 test('headsigns lose the route they repeat', () => {
   assert.equal(tidyHeadsign('3 Main/To Marine Dr Station', '3'), 'Main/To Marine Dr Station');
   assert.equal(tidyHeadsign('Canada Line To YVR-Airport', 'Canada Line'), 'YVR-Airport');
