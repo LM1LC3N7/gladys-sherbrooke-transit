@@ -10,6 +10,8 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-31
+
 ### Fixed
 
 - A bus several hours or days away read in minutes ("~5200 min"). In the summary, on the dashboard card
@@ -93,7 +95,8 @@ the notes of the version's GitHub Release.
 - A configuration that Gladys fails to hand over at connection is asked again,
   10 s doubling to 5 minutes, with a status line that says so.
 
-[Unreleased]: https://github.com/LM1LC3N7/gladys-sherbrooke-transit/compare/v0.1.5...HEAD
+[Unreleased]: https://github.com/LM1LC3N7/gladys-sherbrooke-transit/compare/v0.1.6...HEAD
+[0.1.6]: https://github.com/LM1LC3N7/gladys-sherbrooke-transit/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/LM1LC3N7/gladys-sherbrooke-transit/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/LM1LC3N7/gladys-sherbrooke-transit/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/LM1LC3N7/gladys-sherbrooke-transit/compare/v0.1.2...v0.1.3
