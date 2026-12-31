@@ -98,7 +98,7 @@ function manualTimers() {
 
 function feeds() {
   return stubFetch({
-    '/v5/stoptimes': () => stopTimesPayload(Date.now(), [{ minutes: 3 }]),
+    '/v5/stoptimes': () => stopTimesPayload(Date.now(), [{ minutes: 3.5 }]),
     [ALERTS_PATH]: () => alertsFeed(Date.now(), []),
   });
 }

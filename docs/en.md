@@ -119,7 +119,10 @@ may be missing.
 entrance light".
 
 **Action:** **Read the next departures**: e.g. a message every morning "Your 7
-leaves in {{minutes}} minutes".
+leaves in {{minutes}} minutes". `count` is 0 only when no departure is coming.
+When the departures are unknown (stop removed, timetable unavailable), the
+action fails and gives no value: `count` is **empty**, and the condition
+"`count` = 0" is false.
 
 To react to a disruption, use a condition on the device's **Alerts** value.
 

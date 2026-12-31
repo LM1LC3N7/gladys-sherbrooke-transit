@@ -300,7 +300,7 @@ const published = (gladys, key) =>
 
 test('a poll publishes the alerts of the stop next to its departures', async () => {
   stubFetch({
-    '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 3, stopId: '552' }]),
+    '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 3.5, stopId: '552' }]),
     [ALERTS_PATH]: alertsFeed(Date.now(), [
       { stopId: '552', routeId: '7', text: 'Arrêt fermé ce soir.' },
     ]),
@@ -314,7 +314,7 @@ test('a poll publishes the alerts of the stop next to its departures', async () 
 
 test('alerts that fail before any good read are "Inconnu", and never stop the departures', async () => {
   stubFetch({
-    '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 3, stopId: '552' }]),
+    '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 3.5, stopId: '552' }]),
     [ALERTS_PATH]: { status: 500, body: 'oops' },
   });
   const gladys = createFakeGladys();
@@ -344,7 +344,7 @@ test('departures that fail still let the alerts through', async () => {
 
 test('an empty alerts feed, fresh, says the stop runs normally', async () => {
   stubFetch({
-    '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 3 }]),
+    '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 3.5 }]),
     [ALERTS_PATH]: encodeFeed({ timestamp: Math.floor(Date.now() / 1000) }),
   });
   const gladys = createFakeGladys();

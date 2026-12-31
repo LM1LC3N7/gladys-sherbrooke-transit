@@ -125,7 +125,10 @@ manquer.
 lampe de l'entrée ».
 
 **Action :** **Lire les prochains passages** : par exemple, un message chaque
-matin « Ton 7 passe dans {{minutes}} minutes ».
+matin « Ton 7 passe dans {{minutes}} minutes ». `count` vaut 0 seulement quand
+aucun passage n'est prévu. Quand les passages sont inconnus (arrêt supprimé,
+horaire indisponible), l'action échoue et ne donne aucune valeur : `count` est
+**vide**, et la condition « `count` = 0 » est fausse.
 
 Pour réagir à une perturbation, utilisez une condition sur la valeur
 **Perturbations** de l'appareil.

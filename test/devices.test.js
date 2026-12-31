@@ -33,7 +33,7 @@ const config = normalizeConfig({
 
 function routes(extra = {}) {
   return {
-    '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 3 }]),
+    '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 3.5 }]),
     [ALERTS_PATH]: alertsFeed(Date.now(), [{ stopId: '552', routeId: '7' }]),
     ...extra,
   };

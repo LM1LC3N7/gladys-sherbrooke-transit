@@ -377,7 +377,7 @@ test('Transitous 403 and alerts 500: 999, no route, "Horaire indisponible", stat
     reports += 1;
   });
   const board = () => ({
-    '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 3 }]),
+    '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 3.5 }]),
     [ALERTS_PATH]: alertsFeed(Date.now(), [{ stopId: '5100', routeId: '1' }]),
   });
   stubFetch(board());
@@ -465,7 +465,7 @@ test('alerts missed once leave the last status; a stale feed reads "Inconnu" at 
   const gladys = createdGladys();
   let alerts = alertsFeed(Date.now(), []);
   stubFetch({
-    '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 3 }]),
+    '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 3.5 }]),
     [ALERTS_PATH]: () => alerts,
   });
   await poll(gladys);
@@ -632,7 +632,7 @@ test('every request carries the 10 s timeout', async () => {
 // --- M5 and M6: Transitous ------------------------------------------------------
 
 test('a stop with a route filter asks for more departures', async () => {
-  const calls = stubFetch({ '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 3 }]) });
+  const calls = stubFetch({ '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 3.5 }]) });
   await scheduledDepartures({ id: '5100', routes: ['7'] });
   assert.match(calls[0].url, new RegExp(`&n=${FILTERED_COUNT}&`));
   await scheduledDepartures({ id: '5100', routes: [] });
@@ -646,7 +646,7 @@ test('a 5xx on the board pauses the description of the same stop, and back', asy
   assert.equal(await describeStop('5100'), null);
   assert.equal(calls.length, 1, 'n=20 shares the pause of n=10');
   advance(60_000);
-  answer = stopTimesPayload(Date.now(), [{ minutes: 3 }]);
+  answer = stopTimesPayload(Date.now(), [{ minutes: 3.5 }]);
   assert.ok(await describeStop('5100'));
   assert.equal(calls.length, 2);
 });
