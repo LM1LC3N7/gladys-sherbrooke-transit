@@ -122,4 +122,4 @@
 
 Review r3 minors: test the 6 h belief bound, test later.some for multi-platform stops, during a lost timetable a failed read costs 2 requests (about 1/min per stop).
 
-Next patch: Transitous also answers for the neighbouring stops and only 10 departures are asked (src/api/transitous.js, stopTimesAt), so a stop can read empty wrongly (2273, 8003): ask with radius=5&exactRadius=true as gladys-hamilton-transit, except the stations 6000, 7000 and 8000; the 10 stops removed by the STS are still offered by the search
+The 10 stops removed by the STS are still offered by the search (src/api/stops.js; `keepKeys` does not mark them).
