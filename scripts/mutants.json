@@ -622,5 +622,113 @@
     "file": "src/network.js",
     "from": "row.platform_code ? `${row.stop_name} - Quai ${row.platform_code}` : row.stop_name",
     "to": "row.stop_name"
+  },
+  {
+    "name": "a removed stop is proposed nearby",
+    "file": "src/api/stops.js",
+    "from": "        !stop.retired &&\n",
+    "to": ""
+  },
+  {
+    "name": "a removed stop is found by its number",
+    "file": "src/api/stops.js",
+    "from": "known?.retired ? null : known",
+    "to": "known"
+  },
+  {
+    "name": "a removed stop is found by its name",
+    "file": "src/api/stops.js",
+    "from": " || stop.retired) return false",
+    "to": ") return false"
+  },
+  {
+    "name": "the retired list is not read",
+    "file": "src/api/stops.js",
+    "from": "retired: retired.has(code)",
+    "to": "retired: false"
+  },
+  {
+    "name": "121 min reads in minutes",
+    "file": "src/devices/stop.js",
+    "from": "MINUTES_UP_TO = 120",
+    "to": "MINUTES_UP_TO = 121"
+  },
+  {
+    "name": "120 min reads in hours",
+    "file": "src/devices/stop.js",
+    "from": "minutes <= MINUTES_UP_TO",
+    "to": "minutes < MINUTES_UP_TO"
+  },
+  {
+    "name": "48 h reads in hours",
+    "file": "src/devices/stop.js",
+    "from": "minutes < 2 * DAY_MINUTES",
+    "to": "minutes <= 2 * DAY_MINUTES"
+  },
+  {
+    "name": "hours are rounded up",
+    "file": "src/devices/stop.js",
+    "from": "Math.floor(minutes / 60)",
+    "to": "Math.round(minutes / 60)"
+  },
+  {
+    "name": "days are rounded up",
+    "file": "src/devices/stop.js",
+    "from": "Math.floor(minutes / DAY_MINUTES)",
+    "to": "Math.round(minutes / DAY_MINUTES)"
+  },
+  {
+    "name": "the unit ignores the language",
+    "file": "src/devices/stop.js",
+    "from": "${unit[language]}",
+    "to": "${unit.en}"
+  },
+  {
+    "name": "the summary ignores the language",
+    "file": "src/devices/stop.js",
+    "from": "formatWait(departure.minutes, language)",
+    "to": "formatWait(departure.minutes, 'fr')"
+  },
+  {
+    "name": "the summary in minutes",
+    "file": "src/devices/stop.js",
+    "from": "${formatWait(departure.minutes, language)}",
+    "to": "${departure.minutes} min"
+  },
+  {
+    "name": "the tile in minutes",
+    "file": "src/widgets/index.js",
+    "from": "...splitWait(next.minutes)",
+    "to": "value: next.minutes, unit: 'min'"
+  },
+  {
+    "name": "a stop still in the GTFS is retired",
+    "file": "scripts/update-stops.mjs",
+    "from": "!ids.some((id) => inGtfs.has(bareId(id)))",
+    "to": "ids.length > 0"
+  },
+  {
+    "name": "a suffix hides a stop",
+    "file": "scripts/update-stops.mjs",
+    "from": "new Set(rows.map((row) => bareId(row.stop_id)))",
+    "to": "new Set(rows.map((row) => row.stop_id))"
+  },
+  {
+    "name": "a tracked line in minutes",
+    "file": "src/widgets/index.js",
+    "from": "  return waitLabel(minutes);",
+    "to": "  return `${minutes} min`;"
+  },
+  {
+    "name": "a timetable line in minutes",
+    "file": "src/widgets/index.js",
+    "from": "  return waitLabel(minutes, '~');",
+    "to": "  return `~${minutes} min`;"
+  },
+  {
+    "name": "a line in one language",
+    "file": "src/widgets/index.js",
+    "from": "en === fr ? en : { en, fr }",
+    "to": "en"
   }
 ]

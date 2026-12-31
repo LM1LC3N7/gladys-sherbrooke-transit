@@ -87,6 +87,8 @@ that stop.
   departure is scheduled in the timetable read.
 - **Next departure route**…: the route number ("7", "X800").
 - **Next departures**: a summary, e.g. `1 ~3 min · 7 ~11 min`.
+  A wait of more than 2 hours reads in hours ("~7 h"), from 48 hours in days
+  ("~3 d").
 - **Alerts**: "Normal", "Disrupted" (stop not served, reduced service,
   significant delays) or "Notice" (detour, stop moved, other notice).
 - **Alert message**: the STS text (often in French only), empty when all is

@@ -267,6 +267,20 @@ export function keepKeys(stops, rows, known) {
 }
 
 /**
+ * The keys of the stops the GTFS has no more, none of their stop_ids being in it: known
+ * for the devices of the users, never proposed.
+ * @param {(string | number | string[])[][]} stops the table
+ * @param {Record<string, string>[]} rows of stops.txt
+ * @returns {string[]}
+ */
+export function retiredKeys(stops, rows) {
+  const inGtfs = new Set(rows.map((row) => bareId(row.stop_id)));
+  return stops
+    .filter(([, , , , ids]) => !ids.some((id) => inGtfs.has(bareId(id))))
+    .map(([key]) => key);
+}
+
+/**
  * The route table: route_id → label, plus the short name → label when no
  * route_id takes it. Calgary Transit versions its route_ids ("201-20786",
  * "201-20801" are the Red Line of two service periods) while its real-time
@@ -350,6 +364,7 @@ async function main() {
     ? JSON.parse(readFileSync('gtfs/stops.json', 'utf8')).stops
     : [];
   const { stops, unmatched } = keepKeys(buildStops(rows, stopName, scheduleOnly), rows, known);
+  const retired = retiredKeys(stops, rows);
   const routes = buildRoutes(read('routes.txt'));
 
   mkdirSync('gtfs', { recursive: true });
@@ -358,7 +373,7 @@ async function main() {
     'gtfs/stops.json',
     `{"generated":"${generated}","source":${JSON.stringify(url)},"stops":[\n` +
       stops.map((stop) => JSON.stringify(stop)).join(',\n') +
-      '\n]}\n',
+      `\n],"retired":${JSON.stringify(retired)}}\n`,
   );
   writeFileSync(
     'gtfs/routes.json',
@@ -377,6 +392,7 @@ async function main() {
   if (unmatched.length > 0) {
     console.log(`Kept as they were, not in this GTFS: ${unmatched.join(', ')}`);
   }
+  console.log(`Never proposed, their stop_id gone: ${retired.join(', ') || 'none'}`);
 }
 
 /**

@@ -10,6 +10,15 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+### Fixed
+
+- A bus several hours or days away read in minutes ("~5200 min"). In the summary, on the dashboard card
+  and in the text of the scene action, a wait of more than 120 minutes now reads in hours ("~7 h"), and
+  from 48 hours in days ("~3 d", « ~3 j » in French). The minutes of the devices and of the scenes stay
+  in minutes.
+- The 10 stops the STS has removed (203, 204, 2132, 2313, 2314, 2315, 2399, 2457, 3006 and 3014) are no
+  longer proposed by the stop search. A device that watches one stays.
+
 ## [0.1.5] - 2026-12-31
 
 ### Fixed

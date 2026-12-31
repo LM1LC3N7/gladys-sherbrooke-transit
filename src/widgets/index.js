@@ -33,7 +33,7 @@ import {
 } from '../devices/index.js';
 import { createdFeatures } from '../devices/publish.js';
 import { sharedReading } from '../devices/readings.js';
-import { DEVICE_TYPE as STOP_TYPE } from '../devices/stop.js';
+import { DEVICE_TYPE as STOP_TYPE, formatWait, splitWait } from '../devices/stop.js';
 import { STATUS_LABELS } from '../devices/lineStatus.js';
 import {
   computeOccupancy,
@@ -116,12 +116,19 @@ const heading = (name) => ({
       : truncate(name, HEADING_MAX),
 });
 
+/** A wait in both languages, a single text when they agree ("35 min", "7 h"). */
+function waitLabel(minutes, mark = '') {
+  const [en, fr] = ['en', 'fr'].map((language) => `${mark}${formatWait(minutes, language)}`);
+  return en === fr ? en : { en, fr };
+}
+
 /**
  * The countdown of one departure as the board displays it.
  * @param {number} minutes
  */
 function formatMinutes(minutes) {
-  return minutes === 0 ? { en: 'Now', fr: 'À l’arrêt' } : `${minutes} min`;
+  if (minutes === 0) return { en: 'Now', fr: 'À l’arrêt' };
+  return waitLabel(minutes);
 }
 
 /**
@@ -146,8 +153,7 @@ export function departuresContent(name, { departures, incomplete }) {
   const scheduled = departures.slice(0, BOARD_ROWS).some((departure) => !departure.realtime);
   components.push({
     type: 'value',
-    value: next.minutes,
-    unit: 'min',
+    ...splitWait(next.minutes),
     label: routeLabel(next, 24),
     icon: 'clock',
     color: next.realtime ? SUCCESS : NEUTRAL,
@@ -205,7 +211,8 @@ function routeLabel(departure, max) {
 
 /** A scheduled countdown, marked "~". */
 function formatScheduled(minutes) {
-  return minutes === 0 ? { en: '~ Now', fr: '~ À l’arrêt' } : `~${minutes} min`;
+  if (minutes === 0) return { en: '~ Now', fr: '~ À l’arrêt' };
+  return waitLabel(minutes, '~');
 }
 
 const LINE_COLORS = {

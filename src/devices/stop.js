@@ -101,6 +101,33 @@ const LABELS = {
   },
 };
 
+/** Up to two hours, a wait reads in minutes; up to two days, in hours; then in days. */
+const MINUTES_UP_TO = 120;
+const DAY_MINUTES = 24 * 60;
+
+/**
+ * A wait as people say it, never longer than it is: 35 min, 7 h, 3 d.
+ * @param {number} minutes
+ * @returns {{ value: number, unit: { en: string, fr: string } }}
+ */
+export function splitWait(minutes) {
+  if (minutes <= MINUTES_UP_TO) return { value: minutes, unit: { en: 'min', fr: 'min' } };
+  if (minutes < 2 * DAY_MINUTES) {
+    return { value: Math.floor(minutes / 60), unit: { en: 'h', fr: 'h' } };
+  }
+  return { value: Math.floor(minutes / DAY_MINUTES), unit: { en: 'd', fr: 'j' } };
+}
+
+/**
+ * The same in one text: "35 min", "7 h", "3 j".
+ * @param {number} minutes
+ * @param {string} language
+ */
+export function formatWait(minutes, language) {
+  const { value, unit } = splitWait(minutes);
+  return `${value} ${unit[language]}`;
+}
+
 /**
  * One-line board: "99 3 min · 99 11 min · 14 14 min". A scheduled time (no
  * real-time tracking) carries a "~", and a list that may miss departures says so.
@@ -115,7 +142,7 @@ export function formatSummary(departures, language = 'fr', incomplete = null) {
   const board = departures
     .map(
       (departure) =>
-        `${departure.route} ${departure.realtime === false ? '~' : ''}${departure.minutes} min`,
+        `${departure.route} ${departure.realtime === false ? '~' : ''}${formatWait(departure.minutes, language)}`,
     )
     .join(' · ');
   return incomplete ? `${board} (${LABELS[language].incomplete})` : board;

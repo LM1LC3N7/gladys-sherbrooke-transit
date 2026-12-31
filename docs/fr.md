@@ -92,6 +92,8 @@ lignes à cet arrêt.
   qu'aucun passage n'est prévu dans l'horaire lu.
 - **Ligne du prochain passage**… : le numéro de ligne (« 7 », « X800 »).
 - **Prochains passages** : un résumé, par exemple `1 ~3 min · 7 ~11 min`.
+  Une attente de plus de 2 heures se lit en heures (« ~7 h »), à partir de
+  48 heures en jours (« ~3 j »).
 - **Perturbations** : « Normal », « Perturbé » (arrêt non desservi, service
   réduit, retards importants) ou « Avis » (détour, arrêt déplacé, autre avis).
 - **Message de perturbation** : le texte de la STS, vide quand tout est

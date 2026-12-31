@@ -4,7 +4,7 @@
 
 - **Stop table (2026-12-31)**: GTFS of 2026-12-21 to 2027-03-28. `update-stops` keeps every key of the
   table in place (`keepKeys`: same stop_id, then name and position); 10 stops gone from the GTFS keep
-  their old entry and answer 404 at Transitous. The stations are asked by the stop_id equal to their code
+  their old entry (`retired` in gtfs/stops.json: read, never proposed) and answer 404 at Transitous. The stations are asked by the stop_id equal to their code
   (6000, 7000, 8000), the only one that did not change; Transitous answers for all the quays.
   Checked: the 1,458 other ids are all in Transitous's stop map of that day.
 - **A code of several stop_ids**: one unknown at Transitous (404) leaves an incomplete list, said so
@@ -121,7 +121,3 @@
 ## Next patch
 
 Review r3 minors: test the 6 h belief bound, test later.some for multi-platform stops, during a lost timetable a failed read costs 2 requests (about 1/min per stop).
-
-The 10 stops removed by the STS are still offered by the search (src/api/stops.js; `keepKeys` does not mark them).
-
-Next patch: the next bus several days away reads « ~5200 min » (summary, widget, scene action): see _lots/hors-lot/review-voisins-r1.md

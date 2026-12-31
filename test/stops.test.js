@@ -18,6 +18,7 @@ import { NETWORK } from '../src/network.js';
 import {
   buildStops,
   keepKeys,
+  retiredKeys,
   parseCsv,
   routeLabel as gtfsRouteLabel,
   zipEntries,
@@ -117,7 +118,21 @@ test('the stations and the renumbered stops are asked by an id Transitous knows'
   assert.equal(NETWORK.gtfs.stopName({ ...quay, platform_code: '' }), "Carrefour de l'Estrie");
   // The stops the GTFS dropped keep their key: a device may watch them.
   const gone = ['203', '204', '2132', '2313', '2314', '2315', '2399', '2457', '3006', '3014'];
-  for (const code of gone) assert.ok(stopByCode(code), code);
+  assert.deepEqual(table.retired, gone);
+  for (const code of gone) {
+    const stop = stopByCode(code);
+    assert.equal(stop.retired, true, code);
+    // Known, never proposed.
+    const proposed = [
+      ...searchStops(code, { limit: 99 }),
+      ...searchStops(stop.name, { limit: 99 }),
+      ...stopsNear(stop, 300),
+    ];
+    assert.ok(!proposed.some((other) => other.code === code), code);
+  }
+  assert.equal(stopByCode('6000').retired, false);
+  assert.equal(searchStops('6000')[0].code, '6000');
+  assert.equal(stopsNear(stopByCode('6012'), 5)[0].distance, 0);
 });
 
 test('a new GTFS never changes nor drops a key of the table', () => {
@@ -153,6 +168,10 @@ test('a new GTFS never changes nor drops a key of the table', () => {
     stops: [entry('99', 'New', 45.42, ['99']), gone],
     unmatched: ['204'],
   });
+
+  // Never proposed any more, unless its stop_id is still there, whatever its suffix.
+  assert.deepEqual(retiredKeys([gone, merged], [row('1315', '9', 'Galt', 45.4)]), ['204']);
+  assert.deepEqual(retiredKeys([merged], [row('1315_merged_7', '9', 'Galt', 45.4)]), []);
 
   // One stop_id for another place: 0.002° is 222 m, 0.01° 1.1 km.
   const old = entry('7', 'King / Wellington', 45.4, ['7']);
