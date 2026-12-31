@@ -121,3 +121,5 @@
 ## Next patch
 
 Review r3 minors: test the 6 h belief bound, test later.some for multi-platform stops, during a lost timetable a failed read costs 2 requests (about 1/min per stop).
+
+Next patch: say in the docs (EN, FR) that after an outage a threshold may start late, and advise {{minutes}} in the message
