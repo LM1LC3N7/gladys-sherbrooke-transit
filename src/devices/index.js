@@ -45,7 +45,7 @@ import { describeStop, formatRoutes, TransitousError } from '../api/transitous.j
 import { estimatedDailyRequests, hasApiKey, linesEnabled, parseStopEntry } from '../config.js';
 import { NETWORK } from '../network.js';
 import { getSuggestions } from './suggestions.js';
-import { forgetSceneReading, publishSceneEvents } from '../scenes/triggers.js';
+import { forgetSceneReading, missSceneReading, publishSceneEvents } from '../scenes/triggers.js';
 
 const logger = createLogger({ name: 'devices' });
 
@@ -176,6 +176,7 @@ export async function pollDevice(gladys, device, config) {
     reading = await blueprint.onPoll(gladys, config);
   } catch (err) {
     readFailed(blueprint.key, intervalMs, undefined, blueprint.retryFloorMs?.(config) ?? 0);
+    missSceneReading(blueprint.key);
     // Gladys refused the states: the source did answer, nothing is down.
     if (err instanceof PublishError) recordReadSuccess(blueprint.key);
     else await publishOutage(gladys, blueprint, config, err);

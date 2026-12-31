@@ -712,3 +712,42 @@ test('a 5xx on the board pauses the description of the same stop, and back', asy
   assert.ok(await describeStop('5100'));
   assert.equal(calls.length, 2);
 });
+
+test('a bus gone during a failure is not announced when Transitous is back', async () => {
+  const start = Date.now();
+  const board = (minutes) => stopTimesPayload(start, [{ minutes: 9, delayMinutes: minutes - 9 }]);
+  const down = { status: 503, body: 'down' };
+  for (const [answer, expected] of [
+    [board(-0.2), []],
+    // Not gone yet.
+    [board(0.5), ['1', '2', '3']],
+  ]) {
+    for (const refused of [false, true]) {
+      clearSceneMemory();
+      clearOutages();
+      const gladys = createdGladys();
+      const accept = gladys.publishStates;
+      const read = (stopTimesAnswer) => {
+        clearTransitousPauses();
+        clearTransitousCache();
+        advance(MINUTE);
+        stubFetch({ '/v5/stoptimes': stopTimesAnswer, [ALERTS_PATH]: alertsFeed(Date.now(), []) });
+        return poll(gladys);
+      };
+      assert.equal(await read(board(4.5)), 'ok');
+      // The timetable service down, or Gladys refusing the states.
+      if (refused) {
+        gladys.publishStates = async () => {
+          throw new Error('Gladys is restarting');
+        };
+      }
+      assert.ok((await read(refused ? board(2.5) : down)) instanceof Error);
+      gladys.publishStates = accept;
+      assert.equal(await read(answer), 'ok');
+      assert.deepEqual(
+        gladys.sceneEvents.map(({ data }) => data.threshold),
+        expected,
+      );
+    }
+  }
+});

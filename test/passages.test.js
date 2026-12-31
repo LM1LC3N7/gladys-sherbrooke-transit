@@ -305,6 +305,14 @@ test('a late bus missing from a read after its time is still known', () => {
 
 test('nothing is announced for a bus already gone', () => {
   assert.deepEqual(read([0, [6.5, 3]], [2], [7, [-0.2, 3]]), [[], [], []]);
+  // Still on the board at the next read, then late after all.
+  assert.deepEqual(read([0, [6.5, 3]], [2], [6.7, [-0.1, 3]], [7, [-0.4, 3]], [7.2, [0.5, 3]]), [
+    [],
+    [],
+    [],
+    [],
+    [1, 2, 3, 5],
+  ]);
   // Still on its way, however late it is seen again; or read at long intervals.
   assert.deepEqual(read([0, [6.5, 3]], [2], [6, [0.5, 3]]), [[], [], [1, 2, 3, 5]]);
   assert.deepEqual(read([0, [6.5, 3]], [7, [-0.2, 3]]), [[], [1, 2, 3, 5]]);
