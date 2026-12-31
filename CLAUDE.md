@@ -83,7 +83,7 @@ src/devices/stop.js           one device per watched stop
 src/devices/lineStatus.js     the line status device
 src/devices/bikeStation.js    one device per watched bike station
 src/devices/pollSchedule.js   drops the poll ticks inside the configured interval (monotonic clock)
-src/devices/outage.js         reads that keep failing: unknown states once, status line
+src/devices/outage.js         reads failing 3 times, for 3 min: unknown states, status line
 src/devices/stateCache.js     drops the states that did not move since the last read
 src/devices/publish.js        publishes only to the features the created device has
 src/devices/readings.js       last reading per device, shared with the widgets

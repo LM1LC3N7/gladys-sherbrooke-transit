@@ -18,6 +18,7 @@ the notes of the version's GitHub Release.
   in minutes.
 - The 10 stops the STS has removed (203, 204, 2132, 2313, 2314, 2315, 2399, 2457, 3006 and 3014) are no
   longer proposed by the stop search. A device that watches one stays.
+- Gladys refusing the values for a moment (a restart) is no longer said to be a failure of Transitous.
 
 ## [0.1.5] - 2026-12-31
 

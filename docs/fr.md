@@ -106,13 +106,14 @@ d'afficher « Normal » sans le savoir ; la page de configuration le dit aussi.
 Un flux manqué une fois laisse la dernière valeur pendant ces 15 minutes. Les
 passages continuent d'être lus.
 
-Quand l'horaire ne peut pas être lu trois fois de suite (ou pendant 5 minutes),
+Quand l'horaire ne peut pas être lu trois fois de suite (4 à 6 minutes),
 l'arrêt affiche 999, aucune ligne et « Horaire indisponible », et la page de
-configuration dit pourquoi, jusqu'à la prochaine bonne lecture. Un horaire vide
-est vérifié en redemandant à Transitous les passages de midi le jour de service
-suivant : s'il y en a, c'est la nuit (ou le week-end d'une ligne de semaine) et
-l'arrêt affiche « aucun passage » ; vide aussi, les passages sont inconnus, pas
-« aucun passage ».
+configuration dit pourquoi, jusqu'à la prochaine bonne lecture. Au-delà de 5
+minutes, « Passage imminent » n'annonce pas en retard les seuils franchis
+entre-temps. Un horaire vide est vérifié en redemandant à Transitous les
+passages de midi le jour de service suivant : s'il y en a, c'est la nuit (ou
+le week-end d'une ligne de semaine) et l'arrêt affiche « aucun passage » ;
+vide aussi, les passages sont inconnus, pas « aucun passage ».
 
 Quand Transitous ne connaît pas un des quais de l'arrêt, le résumé finit par
 « (liste incomplète) » : les passages des autres quais sont justes, il peut en

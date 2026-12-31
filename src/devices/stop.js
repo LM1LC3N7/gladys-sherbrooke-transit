@@ -436,7 +436,10 @@ export function createStopBlueprint(stop) {
       if (board.status === 'rejected') {
         const updates = changedStates(alertStates);
         if (updates.length > 0) {
-          await publishDeviceStates(gladys, ids.device, updates);
+          // Gladys refusing them does not hide why the board failed.
+          await publishDeviceStates(gladys, ids.device, updates).catch((err) =>
+            logger.warn(`Stop ${platformId}: alerts not published: ${err.message}`),
+          );
         }
         throw board.reason;
       }

@@ -100,12 +100,13 @@ and the message is emptied, rather than show "Normal" without knowing; the
 configuration page says so too. A feed missed once leaves the last value for
 those 15 minutes. The departures keep being read.
 
-When the timetable cannot be read three times in a row (or for 5 minutes),
-the stop shows 999, no route and "Timetable unavailable", and the
-configuration page says why, until the next good read. An empty board is
-checked by asking Transitous again for noon of the next service day: with
-departures then, it is the night (or the weekend of a weekday route) and the
-stop reads "no departure"; empty too, the departures are unknown, not "no
+When the timetable cannot be read three times in a row (4 to 6 minutes), the
+stop shows 999, no route and "Timetable unavailable", and the configuration
+page says why, until the next good read. Beyond 5 minutes, "Departure
+approaching" does not announce late the thresholds crossed meanwhile. An empty
+board is checked by asking Transitous again for noon of the next service day:
+with departures then, it is the night (or the weekend of a weekday route) and
+the stop reads "no departure"; empty too, the departures are unknown, not "no
 departure".
 
 When Transitous does not know one of the platforms of the stop, the summary ends

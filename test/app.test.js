@@ -17,7 +17,12 @@ import { refreshLoopRunning, stopRefreshLoop } from '../src/devices/refreshLoop.
 import { clearPollSchedule, dueForRead } from '../src/devices/pollSchedule.js';
 import { changedStates, clearStateCache } from '../src/devices/stateCache.js';
 import { clearReadings, recordReading, sharedReading } from '../src/devices/readings.js';
-import { clearOutages, outageOf, recordReadFailure } from '../src/devices/outage.js';
+import {
+  clearOutages,
+  OUTAGE_AFTER_MS,
+  outageOf,
+  recordReadFailure,
+} from '../src/devices/outage.js';
 import { clearSceneMemory, publishSceneEvents } from '../src/scenes/triggers.js';
 import { clearStopAlerts } from '../src/api/stopAlerts.js';
 import { clearTransitousCache, clearTransitousPauses } from '../src/api/transitous.js';
@@ -246,12 +251,12 @@ test('after the shutdown, an outage no longer reports the status (M3)', async ()
   await settle();
   // Before: a device entering an outage reports the status line again.
   let count = gladys.connectionStatuses.length;
-  for (let i = 0; i < 3; i += 1) recordReadFailure('before', null);
+  for (const at of [0, 1, OUTAGE_AFTER_MS]) recordReadFailure('before', null, at);
   await settle();
   assert.equal(gladys.connectionStatuses.length, count + 1);
   await gladys.handlers.shutdown('SIGTERM');
   count = gladys.connectionStatuses.length;
-  for (let i = 0; i < 3; i += 1) recordReadFailure('after', null);
+  for (const at of [0, 1, OUTAGE_AFTER_MS]) recordReadFailure('after', null, at);
   await settle();
   assert.equal(gladys.connectionStatuses.length, count, 'nothing reported after the shutdown');
 });
@@ -271,7 +276,7 @@ test('a changed configuration drops every cache and restarts the loop', async ()
   recordReading('probe', 'old');
   recordReadFailure(STOP_KEY, null, 0);
   recordReadFailure(STOP_KEY, null, 1);
-  recordReadFailure(STOP_KEY, null, 2);
+  recordReadFailure(STOP_KEY, null, OUTAGE_AFTER_MS);
   assert.equal(outageOf([STOP_KEY]).keys.length, 1);
   const reads = boardReads(calls);
 

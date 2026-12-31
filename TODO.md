@@ -43,10 +43,10 @@
   good read (200 or 304), then "Inconnu". During a pause the last good feed
   stands in for those 15 min only. "Normal" is only published from a fresh
   feed read whole. The status line counts the stops with unknown alerts.
-- **Outage (review r1, I2).** 3 failed reads in a row (or 5 min) of a stop
-  publish 999, no route and "Horaire indisponible" once
+- **Outage (review r1, I2).** 3 failed reads in a row, for 3 min, of a stop
+  publish 999, no route and "Horaire indisponible"
   (`src/devices/outage.js`, same as gladys-york-region-transit), drop the
-  scene memory of the device and say it in the status line ("connected" only
+  thresholds not fired yet after 5 min and say it in the status line ("connected" only
   while another created device still reads).
 - **Wiring (review r1, I3).** `src/app.js` (`createApp`), tested on a fake
   Gladys in `test/app.test.js`; `index.js` only builds the SDK object. No read

@@ -22,12 +22,13 @@ import {
   RETRY_AFTER_FAILURE_MS,
 } from '../src/devices/pollSchedule.js';
 import { clearStateCache } from '../src/devices/stateCache.js';
-import { clearPublishReports } from '../src/devices/publish.js';
+import { clearPublishReports, PublishError } from '../src/devices/publish.js';
 import { clearReadings } from '../src/devices/readings.js';
 import {
   clearOutages,
-  OUTAGE_AFTER_FAILURES,
+  LONG_FAILURE_MS,
   OUTAGE_AFTER_MS,
+  outageOf,
   recordReadFailure,
   recordReadSuccess,
   setOutageListener,
@@ -90,6 +91,10 @@ const lastText = (gladys, key) =>
   gladys.published.filter((entry) => entry.featureExternalId === `${STOP_ID}:${key}`).at(-1)?.text;
 const lastState = (gladys, key) =>
   gladys.published.filter((entry) => entry.featureExternalId === `${STOP_ID}:${key}`).at(-1)?.state;
+
+const MINUTE = 60_000;
+/** The failures, a minute apart, that make an outage: the last one is 3 minutes after the first. */
+const OUTAGE_POLLS = 4;
 
 /** Poll the stop as if its interval had elapsed. */
 async function poll(gladys) {
@@ -279,14 +284,17 @@ test('a weekday stop from Friday evening to Monday morning: never an outage (M8)
   assert.ok(probes.includes('2026-12-12T17:00:00Z'), 'Saturday noon');
 });
 
-test('an empty board and an empty probe, three reads: "Horaire indisponible" on the device', async () => {
+test('an empty board and an empty probe, for three minutes: "Horaire indisponible" on the device', async () => {
   const gladys = createdGladys();
   stubFetch({
     '/v5/stoptimes': { stopTimes: [] },
     [ALERTS_PATH]: alertsFeed(Date.now(), []),
   });
-  await poll(gladys);
-  await poll(gladys);
+  for (let i = 1; i < OUTAGE_POLLS; i += 1) {
+    await poll(gladys);
+    advance(MINUTE);
+  }
+  assert.equal(lastState(gladys, 'departure_1'), undefined);
   const err = await poll(gladys);
   assert.ok(err instanceof TransitousError);
   assert.equal(lastState(gladys, 'departure_1'), NO_DEPARTURE_MINUTES);
@@ -353,21 +361,29 @@ test('the shipped timetable end is read from gtfs/calendar.json, written by upda
 
 // --- I2: a source that keeps failing -------------------------------------------
 
-test('an outage starts at the third failure in a row, or 5 minutes after the first', () => {
-  assert.equal(OUTAGE_AFTER_FAILURES, 3);
-  assert.deepEqual(recordReadFailure('a', null, 0), { entered: false, inOutage: false });
-  assert.deepEqual(recordReadFailure('a', null, 1), { entered: false, inOutage: false });
-  assert.deepEqual(recordReadFailure('a', null, 2), { entered: true, inOutage: true });
-  assert.deepEqual(recordReadFailure('a', null, 3), { entered: false, inOutage: true });
+test('an outage takes three failures in a row, and three minutes since the first', () => {
+  const failure = (key, now) => recordReadFailure(key, null, now);
+  const no = { entered: false, inOutage: false, long: false };
+  // Every 30 seconds: a hole of a minute and a half, or of three, is not one.
+  for (let now = 0; now < 180_000; now += 30_000) assert.deepEqual(failure('a', now), no);
+  assert.deepEqual(failure('a', 180_000), { entered: true, inOutage: true, long: false });
+  const later = { entered: false, inOutage: true };
+  assert.deepEqual(failure('a', LONG_FAILURE_MS - 1), { ...later, long: false });
+  assert.deepEqual(failure('a', LONG_FAILURE_MS), { ...later, long: true });
 
-  recordReadFailure('b', null, 0);
-  assert.equal(recordReadFailure('b', null, OUTAGE_AFTER_MS - 1).entered, false);
-  recordReadSuccess('b');
-  recordReadFailure('b', null, OUTAGE_AFTER_MS);
-  assert.equal(recordReadFailure('b', null, OUTAGE_AFTER_MS + 1).inOutage, false);
+  // Two failures are not one, however far apart: the third is.
+  failure('b', 0);
+  assert.deepEqual(failure('b', LONG_FAILURE_MS), no);
+  assert.equal(failure('b', LONG_FAILURE_MS + 1).entered, true);
 
-  recordReadFailure('c', null, 0);
-  assert.equal(recordReadFailure('c', null, OUTAGE_AFTER_MS).entered, true);
+  // A tick may be a little early, and a good read starts the count again.
+  for (const now of [0, 1]) failure('c', now);
+  assert.equal(failure('c', OUTAGE_AFTER_MS - 1).inOutage, false);
+  assert.equal(recordReadSuccess('c'), false);
+  for (const now of [0, 1]) failure('c', OUTAGE_AFTER_MS + now);
+  assert.equal(failure('c', 2 * OUTAGE_AFTER_MS - 1).inOutage, false);
+  assert.equal(failure('c', 2 * OUTAGE_AFTER_MS).entered, true);
+  assert.equal(recordReadSuccess('c'), true);
 });
 
 test('Transitous 403 and alerts 500: 999, no route, "Horaire indisponible", status told', async () => {
@@ -390,13 +406,15 @@ test('Transitous 403 and alerts 500: 999, no route, "Horaire indisponible", stat
     '/v5/stoptimes': { status: 403, body: 'forbidden' },
     [ALERTS_PATH]: { status: 500, body: 'oops' },
   });
-  // Two failures: the last values stand (one timeout must not blank a board).
+  // Two minutes: the last values stand (one timeout must not blank a board).
   advance(ALERTS_MIN_INTERVAL_MS);
-  await poll(gladys);
-  await poll(gladys);
+  for (let i = 1; i < OUTAGE_POLLS; i += 1) {
+    await poll(gladys);
+    advance(MINUTE);
+  }
   assert.equal(lastState(gladys, 'departure_1'), 3);
   assert.equal(reports, 0);
-  // The third: unknown departures, and the status line told.
+  // Three: unknown departures, and the status line told.
   const err = await poll(gladys);
   assert.ok(err instanceof TransitousError);
   assert.equal(lastState(gladys, 'departure_1'), NO_DEPARTURE_MINUTES);
@@ -432,33 +450,77 @@ test('Transitous 403 and alerts 500: 999, no route, "Horaire indisponible", stat
   assert.doesNotMatch(after.message.fr, /Inconnu|inconnues/);
 });
 
-test('an outage drops the scene memory: no event compares before and after the hole (M2)', async () => {
-  const gladys = createdGladys();
+test('a hole of 5 minutes loses no approach, a longer one announces none late', async () => {
   const start = Date.now();
-  // The same passage of the timetable, 7.5 minutes away, then closer.
+  // The same passage of the timetable, 12.5 minutes away, then closer.
   const board = (minutes) => ({
-    '/v5/stoptimes': stopTimesPayload(start, [{ minutes: 7.5, delayMinutes: minutes - 7.5 }]),
+    '/v5/stoptimes': stopTimesPayload(start, [{ minutes: 12.5, delayMinutes: minutes - 12.5 }]),
     [ALERTS_PATH]: alertsFeed(Date.now(), []),
   });
-  stubFetch(board(7.5));
-  assert.equal(await poll(gladys), 'ok');
-  restoreFetch();
-  stubFetch({ '/v5/stoptimes': { status: 403, body: 'forbidden' } });
-  for (let i = 0; i < OUTAGE_AFTER_FAILURES; i += 1) await poll(gladys);
-  restoreFetch();
-  // The same trip, now 4.5 min away: it crossed "5" during the hole, unseen.
-  stubFetch(board(4.5));
-  clearTransitousPauses();
-  assert.equal(await poll(gladys), 'ok');
-  assert.deepEqual(gladys.sceneEvents, []);
-  // Without the hole, the same two reads fire (the test can see an event).
-  stubFetch(board(7.5));
-  clearSceneMemory();
-  await poll(gladys);
-  restoreFetch();
-  stubFetch(board(4.5));
-  await poll(gladys);
-  assert.equal(gladys.sceneEvents.length, 1);
+  // Seen in 12 minutes, then 4 after the hole: 10 and 5 are crossed in it.
+  for (const [failures, expected] of [
+    [3, ['5', '10', '3']],
+    [5, ['5', '10', '3']],
+    [6, ['3']],
+  ]) {
+    clearSceneMemory();
+    clearOutages();
+    const gladys = createdGladys();
+    const read = (routes) => {
+      clearTransitousPauses();
+      clearTransitousCache();
+      advance(MINUTE);
+      stubFetch(routes);
+      return poll(gladys);
+    };
+    assert.equal(await read(board(12.5)), 'ok');
+    for (let i = 0; i < failures; i += 1) {
+      await read({ '/v5/stoptimes': { status: 503, body: 'down' } });
+    }
+    assert.equal(await read(board(4.5)), 'ok');
+    assert.equal(await read(board(3)), 'ok');
+    assert.deepEqual(
+      gladys.sceneEvents.map(({ data }) => data.threshold),
+      expected,
+    );
+  }
+});
+
+test('Gladys refusing the states is no outage of Transitous', async () => {
+  const gladys = createdGladys();
+  const accept = gladys.publishStates;
+  const refuse = async () => {
+    throw new Error('Gladys is restarting');
+  };
+  const read = (stopTimesAnswer) => {
+    clearTransitousPauses();
+    clearStopAlerts();
+    advance(MINUTE);
+    stubFetch({ '/v5/stoptimes': stopTimesAnswer, [ALERTS_PATH]: alertsFeed(Date.now(), []) });
+    return poll(gladys);
+  };
+  const bus = () => stopTimesPayload(Date.now(), [{ minutes: 9.5 }]);
+  const down = { status: 503, body: 'down' };
+  gladys.publishStates = refuse;
+  for (let i = 0; i < 2 * OUTAGE_POLLS; i += 1) {
+    const err = await read(bus());
+    assert.ok(err instanceof PublishError);
+    assert.equal(err.message, 'Gladys is restarting');
+  }
+  assert.deepEqual(outageOf([STOP_ID]).keys, []);
+  // Refusing the alerts, or the unknown states, does not hide why the board failed.
+  for (let i = 0; i < OUTAGE_POLLS; i += 1) {
+    assert.ok((await read(down)) instanceof TransitousError);
+  }
+  assert.deepEqual(outageOf([STOP_ID]).keys, [STOP_ID]);
+  // Taking them again, it gets them at the next failed read.
+  gladys.publishStates = accept;
+  await read(down);
+  assert.equal(lastText(gladys, 'departures'), NO_DATA_SUMMARY.fr);
+  // Transitous answers again: its outage is over, whatever Gladys does.
+  gladys.publishStates = refuse;
+  assert.ok((await read(bus())) instanceof PublishError);
+  assert.deepEqual(outageOf([STOP_ID]).keys, []);
 });
 
 test('alerts missed once leave the last status; a stale feed reads "Inconnu" at once', async () => {

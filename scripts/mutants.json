@@ -116,8 +116,8 @@
   {
     "name": "alerts dropped when the board fails",
     "file": "src/devices/stop.js",
-    "from": "        const updates = changedStates(alertStates);\n        if (updates.length > 0) {\n          await publishDeviceStates(gladys, ids.device, updates);\n        }\n        throw board.reason;",
-    "to": "        throw board.reason;"
+    "from": "        const updates = changedStates(alertStates);\n",
+    "to": "        const updates = [];\n"
   },
   {
     "name": "route filter ignored for stop alerts",
@@ -248,14 +248,14 @@
   {
     "name": "outage states not published",
     "file": "src/devices/index.js",
-    "from": "    await publishOutage(gladys, blueprint, config, err);\n",
+    "from": "    else await publishOutage(gladys, blueprint, config, err);\n",
     "to": ""
   },
   {
     "name": "outage never lifted",
     "file": "src/devices/index.js",
-    "from": "  recordReadSuccess(blueprint.key);\n",
-    "to": ""
+    "from": "\n  recordReadSuccess(blueprint.key);\n",
+    "to": "\n"
   },
   {
     "name": "empty Transitous body accepted",
@@ -400,12 +400,6 @@
     "file": "src/api/transitous.js",
     "from": "  if (monotonicNow() < (nightUntil.get(code) ?? -Infinity)) return;",
     "to": "  if (false) return;"
-  },
-  {
-    "name": "outage keeps the scene memory",
-    "file": "src/devices/index.js",
-    "from": "  forgetSceneReading(blueprint.key);\n",
-    "to": "\n"
   },
   {
     "name": "outage listener left after shutdown",
@@ -730,5 +724,113 @@
     "file": "src/widgets/index.js",
     "from": "en === fr ? en : { en, fr }",
     "to": "en"
+  },
+  {
+    "name": "three failures are an outage however short",
+    "file": "src/devices/outage.js",
+    "from": " && lasted >= OUTAGE_AFTER_MS",
+    "to": ""
+  },
+  {
+    "name": "time alone is an outage",
+    "file": "src/devices/outage.js",
+    "from": "entry.failures >= OUTAGE_AFTER_FAILURES && ",
+    "to": ""
+  },
+  {
+    "name": "an outage takes a fourth failure",
+    "file": "src/devices/outage.js",
+    "from": "entry.failures >= OUTAGE_AFTER_FAILURES",
+    "to": "entry.failures > OUTAGE_AFTER_FAILURES"
+  },
+  {
+    "name": "an outage starts at every failure",
+    "file": "src/devices/outage.js",
+    "from": "!entry.inOutage && ",
+    "to": ""
+  },
+  {
+    "name": "an outage one millisecond late",
+    "file": "src/devices/outage.js",
+    "from": "lasted >= OUTAGE_AFTER_MS",
+    "to": "lasted > OUTAGE_AFTER_MS"
+  },
+  {
+    "name": "a long outage one millisecond late",
+    "file": "src/devices/outage.js",
+    "from": "lasted >= LONG_FAILURE_MS",
+    "to": "lasted > LONG_FAILURE_MS"
+  },
+  {
+    "name": "a long failure without an outage is long",
+    "file": "src/devices/outage.js",
+    "from": "entry.inOutage && lasted >= LONG",
+    "to": "lasted >= LONG"
+  },
+  {
+    "name": "the status line is not told of an outage",
+    "file": "src/devices/outage.js",
+    "from": "    entry.inOutage = true;\n    notify();",
+    "to": "    entry.inOutage = true;"
+  },
+  {
+    "name": "an outage every 30 s takes 2 minutes",
+    "file": "src/devices/outage.js",
+    "from": "OUTAGE_AFTER_MS = 170_000",
+    "to": "OUTAGE_AFTER_MS = 120_000"
+  },
+  {
+    "name": "unknown states before the outage",
+    "file": "src/devices/index.js",
+    "from": "  if (!inOutage) return;\n",
+    "to": ""
+  },
+  {
+    "name": "unknown states said once, taken or not",
+    "file": "src/devices/index.js",
+    "from": "if (!inOutage) return;",
+    "to": "if (!entered) return;"
+  },
+  {
+    "name": "a long outage keeps the thresholds",
+    "file": "src/devices/index.js",
+    "from": "if (long && blueprint.type",
+    "to": "if (false && blueprint.type"
+  },
+  {
+    "name": "any outage forgets the thresholds",
+    "file": "src/devices/index.js",
+    "from": "if (long && blueprint.type",
+    "to": "if (blueprint.type"
+  },
+  {
+    "name": "Gladys refusing is an outage",
+    "file": "src/devices/index.js",
+    "from": "err instanceof PublishError",
+    "to": "false"
+  },
+  {
+    "name": "Gladys refusing leaves the outage open",
+    "file": "src/devices/index.js",
+    "from": "if (err instanceof PublishError) recordReadSuccess(blueprint.key);",
+    "to": "if (err instanceof PublishError);"
+  },
+  {
+    "name": "a refusal of Gladys is a failed read",
+    "file": "src/devices/publish.js",
+    "from": "throw new PublishError(err);",
+    "to": "throw err;"
+  },
+  {
+    "name": "a refusal of Gladys has no reason",
+    "file": "src/devices/publish.js",
+    "from": "super(cause.message, { cause });",
+    "to": "super('refused', { cause });"
+  },
+  {
+    "name": "a refused alert hides why the board failed",
+    "file": "src/devices/stop.js",
+    "from": "logger.warn(`Stop ${platformId}: alerts not published: ${err.message}`),",
+    "to": "Promise.reject(err),"
   }
 ]
