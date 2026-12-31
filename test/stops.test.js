@@ -4,6 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { deflateRawSync } from 'node:zlib';
 import {
   fold,
@@ -13,8 +14,10 @@ import {
   stopByCode,
   stopsNear,
 } from '../src/api/stops.js';
+import { NETWORK } from '../src/network.js';
 import {
   buildStops,
+  keepKeys,
   parseCsv,
   routeLabel as gtfsRouteLabel,
   zipEntries,
@@ -92,6 +95,106 @@ test('the stop table groups the platforms of a station under its code', () => {
     gtfsRouteLabel({ route_id: '2', route_short_name: '', route_long_name: 'Expo Line' }),
     'Expo Line',
   );
+});
+
+test('the stations and the renumbered stops are asked by an id Transitous knows', () => {
+  const table = JSON.parse(readFileSync(new URL('../gtfs/stops.json', import.meta.url), 'utf8'));
+  // The table of 2026-12-08 asked for 6100, 7100, 8100 and `_merged_` ids: all gone.
+  for (const code of ['1315', '1336', '6000', '7000', '8000']) {
+    assert.deepEqual(stopByCode(code).query, [code]);
+  }
+  assert.ok(table.stops.every(([, , , , ids]) => ids.every((id) => !/_merged_/.test(id))));
+  // The code of a station stands for all its quays, each quay has its own.
+  const quays = Array.from({ length: 12 }, (_, index) => String(6001 + index));
+  assert.deepEqual(stopByCode('6000').ids, ['6000', 'place_Cegep', ...quays]);
+  assert.equal(stopByCode('6000').name, 'Station du Cégep');
+  assert.deepEqual(stopByCode('6012').ids, ['6012']);
+  assert.equal(stopByCode('6012').name, 'Station du Cégep - Quai L');
+  assert.equal(stopByCode('8003').name, "Carrefour de l'Estrie - Quai C");
+  // The GTFS gives the letter in its own column: the next table keeps these names.
+  const quay = { stop_name: "Carrefour de l'Estrie", platform_code: 'C' };
+  assert.equal(NETWORK.gtfs.stopName(quay), "Carrefour de l'Estrie - Quai C");
+  assert.equal(NETWORK.gtfs.stopName({ ...quay, platform_code: '' }), "Carrefour de l'Estrie");
+  // The stops the GTFS dropped keep their key: a device may watch them.
+  const gone = ['203', '204', '2132', '2313', '2314', '2315', '2399', '2457', '3006', '3014'];
+  for (const code of gone) assert.ok(stopByCode(code), code);
+});
+
+test('a new GTFS never changes nor drops a key of the table', () => {
+  const row = (stop_id, stop_code, stop_name, lat, more = {}) => ({
+    stop_id,
+    stop_code,
+    stop_name,
+    stop_lat: String(lat),
+    stop_lon: '-71.9',
+    location_type: '0',
+    parent_station: '',
+    ...more,
+  });
+  const entry = (key, name, lat, ids, query = ids) => [key, name, lat, -71.9, ids, query];
+  /** The table after the `rows` of a new GTFS. */
+  const update = (rows, known) =>
+    keepKeys(
+      buildStops(rows, (r) => r.stop_name),
+      rows,
+      known,
+    );
+
+  // Merged ids become one, or change their number: the same stop.
+  const merged = entry('1315', 'Galt', 45.4, ['1315_merged_1', '1315_merged_2']);
+  assert.deepEqual(update([row('1315', '1315', 'Galt', 45.4004)], [merged]), {
+    stops: [entry('1315', 'Galt', 45.4004, ['1315'])],
+    unmatched: [],
+  });
+
+  // Gone from the GTFS: the entry stays, and is listed. A new stop is added.
+  const gone = entry('204', 'Élisabeth', 45.41, ['204']);
+  assert.deepEqual(update([row('99', '99', 'New', 45.42)], [gone]), {
+    stops: [entry('99', 'New', 45.42, ['99']), gone],
+    unmatched: ['204'],
+  });
+
+  // One stop_id for another place: 0.002° is 222 m, 0.01° 1.1 km.
+  const old = entry('7', 'King / Wellington', 45.4, ['7']);
+  const moved = (name, lat, id = '7') => update([row(id, '7', name, lat)], [old]).unmatched;
+  assert.deepEqual(moved('KING - Wellington', 45.402), []);
+  assert.deepEqual(moved('Other', 45.4005), []);
+  assert.deepEqual(moved('Other', 45.402), ['7']);
+  assert.deepEqual(moved('King / Wellington', 45.41), ['7']);
+  assert.deepEqual(moved('King / Wellington', 45.4, '8'), ['7']);
+  assert.deepEqual(update([row('7', '7', 'Other', 45.402)], [old]).stops, [old]);
+
+  // A stop whose code changed keeps the key in place, once.
+  assert.deepEqual(update([row('7', '70', 'King / Wellington', 45.4)], [old]).stops, [old]);
+  // Unless another stop of the table has that code already.
+  const seventy = entry('70', 'King / Wellington', 45.4, ['7']);
+  assert.deepEqual(update([row('7', '70', 'King / Wellington', 45.4)], [old, seventy]), {
+    stops: [old, seventy],
+    unmatched: ['7'],
+  });
+
+  // A code that stood for a station still does once each quay has its own code.
+  const parent = { parent_station: 'P' };
+  const rows = [
+    row('6000', '6000', 'Cégep', 45.4, parent),
+    row('6001', '6001', 'Cégep A', 45.4, parent),
+    row('6002', '6002', 'Cégep B', 45.4, parent),
+    row('door', '', 'Entrance', 45.4, { ...parent, location_type: '2' }),
+    row('P', '', 'Cégep', 45.4, { location_type: '1' }),
+  ];
+  const station = [
+    entry('6000', 'Cégep', 45.4, ['6100', '6000', '6001'], ['6100']),
+    entry('6001', 'Cégep A', 45.4, ['6001']),
+  ];
+  const { stops, unmatched } = update(rows, station);
+  assert.deepEqual(stops, [
+    entry('6000', 'Cégep', 45.4, ['6000', 'P', '6001', '6002'], ['6000']),
+    entry('6001', 'Cégep A', 45.4, ['6001']),
+    entry('6002', 'Cégep B', 45.4, ['6002']),
+  ]);
+  assert.deepEqual(unmatched, []);
+  // The same archive again changes nothing.
+  assert.deepEqual(update(rows, stops).stops, stops);
 });
 
 test('the ZIP reader finds a deflated file in an archive', () => {

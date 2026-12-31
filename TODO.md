@@ -2,6 +2,14 @@
 
 ## Decisions
 
+- **Stop table (2026-12-31)**: GTFS of 2026-12-21 to 2027-03-28. `update-stops` keeps every key of the
+  table in place (`keepKeys`: same stop_id, then name and position); 10 stops gone from the GTFS keep
+  their old entry and answer 404 at Transitous. The stations are asked by the stop_id equal to their code
+  (6000, 7000, 8000), the only one that did not change; Transitous answers for all the quays.
+  Checked: the 1,458 other ids are all in Transitous's stop map of that day.
+- **A code of several stop_ids**: one unknown at Transitous (404) leaves an incomplete list, said so
+  (as gladys-hamilton-transit); nothing at the others is an error, not "no departure". No code of the
+  table is asked by several ids today.
 - **"Departure approaching" (2026-12-31)**: `src/scenes/triggers.js` follows a
   passage: one run, its calls less than 10 minutes apart when the code covers
   several stops. The memory is lost at a restart. An event Gladys refuses is not
@@ -100,6 +108,10 @@
 
 ## Next
 
+- Quays with their own code (6001 to 6012, 7001 to 7006, 8001 to 8003): Transitous answers the next 10
+  departures of the whole station, so a quiet quay may show none of its own. Ask with
+  `radius` and `exactRadius` (as gladys-hamilton-transit).
+- Run `npm run update-stops` at each STS timetable: a stop_id that changes is an error until then.
 - Watch the STS TripUpdates; switch to real time when they move again.
 - A scene trigger "stop disrupted / back to normal" on `alert_status`.
 

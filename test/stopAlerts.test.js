@@ -289,7 +289,7 @@ test('Transitous: a 429 pauses every request, a 5xx only the stop it answered', 
   await assert.rejects(stopTimes('552'), TransitousError);
   // 552 is paused, 5100 is not.
   await assert.rejects(stopTimes('552'), /paused/);
-  assert.equal((await stopTimes('5100')).length, 1);
+  assert.equal((await stopTimes('5100')).departures.length, 1);
   assert.equal(calls.length, 3);
 });
 

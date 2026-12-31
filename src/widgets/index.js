@@ -128,9 +128,10 @@ function formatMinutes(minutes) {
  * The card of a stop: the next departure as a tile, the board below.
  *
  * @param {string} name
- * @param {{ route: string, minutes: number, delaySeconds?: number }[]} departures
+ * @param {{ departures: { route: string, minutes: number, delaySeconds?: number }[],
+ *   incomplete: { en: string, fr: string } | null }} board
  */
-export function departuresContent(name, departures) {
+export function departuresContent(name, { departures, incomplete }) {
   const components = [heading(name)];
   const [next] = departures;
   if (!next) {
@@ -167,7 +168,11 @@ export function departuresContent(name, departures) {
           : SUCCESS,
     })),
   });
-  if (scheduled) {
+  // One caption fits next to the heading (the core drops a third text): what is
+  // missing matters more than what the "~" means.
+  if (incomplete) {
+    components.push({ type: 'text', variant: WIDGET_TEXT_VARIANTS.CAPTION, text: incomplete });
+  } else if (scheduled) {
     components.push({
       type: 'text',
       variant: WIDGET_TEXT_VARIANTS.CAPTION,
@@ -363,8 +368,8 @@ function latestReading(blueprint, config, widgetKey) {
 const RAW_WIDGETS = {
   async [WIDGET_KEYS.DEPARTURES](gladys, { settings, config }) {
     const blueprint = findSelectedBlueprint(gladys, settings.stop, config, STOP_TYPE);
-    const departures = await latestReading(blueprint, config, WIDGET_KEYS.DEPARTURES);
-    return departuresContent(deviceName(gladys, blueprint, config), departures);
+    const board = await latestReading(blueprint, config, WIDGET_KEYS.DEPARTURES);
+    return departuresContent(deviceName(gladys, blueprint, config), board);
   },
 
   async [WIDGET_KEYS.LINE_STATUS](gladys, { config }) {

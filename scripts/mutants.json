@@ -418,5 +418,209 @@
     "file": "src/widgets/index.js",
     "from": "name !== null && typeof name === 'object'",
     "to": "false"
+  },
+  {
+    "name": "a stop is matched without its stop_id",
+    "file": "scripts/update-stops.mjs",
+    "from": "if (!stop[4].some((id) => ids.has(bareId(id)))) return false;",
+    "to": ""
+  },
+  {
+    "name": "merged ids are not the bare one",
+    "file": "scripts/update-stops.mjs",
+    "from": "replace(/_merged_\\d+$/, '')",
+    "to": "replace(/_none_$/, '')"
+  },
+  {
+    "name": "a stop is matched without its position",
+    "file": "scripts/update-stops.mjs",
+    "from": "return distanceMeters(from, to) <= limit;",
+    "to": "return true;"
+  },
+  {
+    "name": "the name does not count",
+    "file": "scripts/update-stops.mjs",
+    "from": "fold(old[1]) === fold(stop[1]) ? SAME_NAME_METERS : SAME_PLACE_METERS",
+    "to": "SAME_NAME_METERS"
+  },
+  {
+    "name": "a stop with the same name may not move",
+    "file": "scripts/update-stops.mjs",
+    "from": "fold(old[1]) === fold(stop[1]) ? SAME_NAME_METERS : SAME_PLACE_METERS",
+    "to": "SAME_PLACE_METERS"
+  },
+  {
+    "name": "a stop gone from the GTFS loses its key",
+    "file": "scripts/update-stops.mjs",
+    "from": "      table.set(key, old);\n",
+    "to": "      table.delete(key);\n"
+  },
+  {
+    "name": "a kept stop is not listed",
+    "file": "scripts/update-stops.mjs",
+    "from": "      unmatched.push(key);\n",
+    "to": ""
+  },
+  {
+    "name": "a stop with a new code is listed twice",
+    "file": "scripts/update-stops.mjs",
+    "from": "        table.delete(renamed[0][0]);\n",
+    "to": ""
+  },
+  {
+    "name": "the entry of another key is taken",
+    "file": "scripts/update-stops.mjs",
+    "from": "!keys.has(other[0]) && sameStop(old, other)",
+    "to": "sameStop(old, other)"
+  },
+  {
+    "name": "a station becomes one quay",
+    "file": "scripts/update-stops.mjs",
+    "from": "if (others.some((id) => oldIds.includes(id))) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "a quay becomes the station",
+    "file": "scripts/update-stops.mjs",
+    "from": "if (others.some((id) => oldIds.includes(id))) {",
+    "to": "if (true) {"
+  },
+  {
+    "name": "entrances are quays of the station",
+    "file": "scripts/update-stops.mjs",
+    "from": "row.parent_station === parent && ['', '0'].includes(row.location_type ?? '')",
+    "to": "row.parent_station === parent"
+  },
+  {
+    "name": "a missing platform puts the whole stop in error",
+    "file": "src/api/transitous.js",
+    "from": "failures.find((reason) => reason.status !== 404)",
+    "to": "failures[0]"
+  },
+  {
+    "name": "an outage of one platform is a missing platform",
+    "file": "src/api/transitous.js",
+    "from": "  if (failed) throw failed;\n",
+    "to": ""
+  },
+  {
+    "name": "no id known: an empty board",
+    "file": "src/api/transitous.js",
+    "from": "  if (failures.length === answers.length) throw failures[0];\n",
+    "to": ""
+  },
+  {
+    "name": "a list without a platform reads complete",
+    "file": "src/api/transitous.js",
+    "from": "return { departures, incomplete: PARTIAL_BOARD };",
+    "to": "return { departures, incomplete: null };"
+  },
+  {
+    "name": "nothing at the known platforms reads as no departure",
+    "file": "src/api/transitous.js",
+    "from": "  if (departures.length === 0) {\n    throw",
+    "to": "  if (false) {\n    throw"
+  },
+  {
+    "name": "nothing on the filtered routes reads as no departure",
+    "file": "src/api/transitous.js",
+    "from": "  if (departures.length === 0 && board.incomplete) {",
+    "to": "  if (false) {"
+  },
+  {
+    "name": "incomplete lost by the board of the stop",
+    "file": "src/api/transitous.js",
+    "from": "return { departures, incomplete: board.incomplete };",
+    "to": "return { departures, incomplete: null };"
+  },
+  {
+    "name": "incomplete lost by the stop times",
+    "file": "src/api/transitous.js",
+    "from": "  return { departures, incomplete };",
+    "to": "  return { departures, incomplete: null };"
+  },
+  {
+    "name": "no message for a stop Transitous does not know",
+    "file": "src/api/transitous.js",
+    "from": "response.status === 404 ? {",
+    "to": "false ? {"
+  },
+  {
+    "name": "the HTTP status is not kept",
+    "file": "src/api/transitous.js",
+    "from": "    this.status = status;\n",
+    "to": ""
+  },
+  {
+    "name": "a departure listed by two ids of the stop shows twice",
+    "file": "src/api/transitous.js",
+    "from": "eachOnce(answers.flatMap(({ value }) => value ?? []))",
+    "to": "answers.flatMap(({ value }) => value ?? [])"
+  },
+  {
+    "name": "two runs at the same minute are one departure",
+    "file": "src/api/transitous.js",
+    "from": "const key = `${run}|${passage}`;",
+    "to": "const key = String(passage).split('|')[1];"
+  },
+  {
+    "name": "the two calls of a loop on the board are one",
+    "file": "src/api/transitous.js",
+    "from": "const key = `${run}|${passage}`;",
+    "to": "const key = run;"
+  },
+  {
+    "name": "the same trip on two days is one departure",
+    "file": "src/api/transitous.js",
+    "from": "const key = `${run}|${passage}`;",
+    "to": "const key = String(passage).split('|')[0];"
+  },
+  {
+    "name": "departures without a trip are merged",
+    "file": "src/api/transitous.js",
+    "from": "if (run && seen.has(key)) return false;",
+    "to": "if (seen.has(key)) return false;"
+  },
+  {
+    "name": "the summary hides that the list is incomplete",
+    "file": "src/devices/stop.js",
+    "from": "return incomplete ? `${board} (${LABELS[language].incomplete})` : board;",
+    "to": "return board;"
+  },
+  {
+    "name": "the device does not pass incomplete on",
+    "file": "src/devices/stop.js",
+    "from": "            incomplete,\n          ),",
+    "to": "          ),"
+  },
+  {
+    "name": "the scenes get the board, not the departures",
+    "file": "src/devices/index.js",
+    "from": "blueprint.type === STOP_TYPE ? reading.departures : reading",
+    "to": "reading"
+  },
+  {
+    "name": "an unknown answer is no departure for the scene",
+    "file": "src/scenes/actions.js",
+    "from": "if (departures.length === 0 && board.incomplete) throw",
+    "to": "if (false) throw"
+  },
+  {
+    "name": "the scene summary hides incomplete",
+    "file": "src/scenes/actions.js",
+    "from": "        board.incomplete,\n",
+    "to": ""
+  },
+  {
+    "name": "the card hides that the list is incomplete",
+    "file": "src/widgets/index.js",
+    "from": "  if (incomplete) {",
+    "to": "  if (false) {"
+  },
+  {
+    "name": "the quays of a station lose their letter",
+    "file": "src/network.js",
+    "from": "row.platform_code ? `${row.stop_name} - Quai ${row.platform_code}` : row.stop_name",
+    "to": "row.stop_name"
   }
 ]

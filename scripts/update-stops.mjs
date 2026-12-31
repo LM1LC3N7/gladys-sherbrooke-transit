@@ -14,17 +14,20 @@
 //
 // Stop ids and codes are stable across the operator's schedule changes; run
 // this script before a release when the operator adds stops (a code missing
-// from the table is reported to the user as unknown).
+// from the table is reported to the user as unknown). The keys of the table in
+// place are kept (`keepKeys`). `npm run update-stops -- <file.zip>` reads an
+// archive already downloaded.
 //
 // No dependency: the archive is read with a minimal ZIP reader (central
 // directory + raw inflate, both in node:zlib's reach) and a CSV parser that
 // handles the quoted fields of GTFS.
 // -----------------------------------------------------------------------------
 
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { inflateRawSync } from 'node:zlib';
 import { NETWORK } from '../src/network.js';
 import { USER_AGENT } from '../src/api/http.js';
+import { distanceMeters, fold } from '../src/api/stops.js';
 
 /**
  * The files of a ZIP archive, by name, read on demand.
@@ -189,6 +192,81 @@ export function buildStops(rows, stopName, scheduleOnly = new Set()) {
 }
 
 /**
+ * The stop_id without the suffix some GTFS exports add when a stop differs from
+ * one timetable period to the next: "1591_merged_94440" → "1591". The number
+ * changes with every export, the rest does not.
+ * @param {string} id
+ */
+const bareId = (id) => String(id).replace(/_merged_\d+$/, '');
+
+/** A stop moved by less than this, with the same stop_id, is the same stop. */
+const SAME_PLACE_METERS = 100;
+/** With the same name too, it may have crossed a junction. */
+const SAME_NAME_METERS = 500;
+
+/** Whether two entries of the table are the same stop: stop_id, then name and position. */
+function sameStop(old, stop) {
+  const ids = new Set(old[4].map(bareId));
+  if (!stop[4].some((id) => ids.has(bareId(id)))) return false;
+  const [from, to] = [old, stop].map(([, , lat, lon]) => ({ lat, lon }));
+  const limit = fold(old[1]) === fold(stop[1]) ? SAME_NAME_METERS : SAME_PLACE_METERS;
+  return distanceMeters(from, to) <= limit;
+}
+
+/**
+ * The new table with every key of the one in place: the key is in the external_id of
+ * the devices, a key that changes or goes away is a device lost. A stop is
+ * recognized by its stop_id, its name and its position; one that is not keeps its
+ * old entry, and is listed for a human to look at.
+ *
+ * @template {[string, string, number, number, string[], string[], 1?]} Stop
+ * @param {Stop[]} stops what `buildStops` made of the new GTFS
+ * @param {Record<string, string>[]} rows of stops.txt
+ * @param {Stop[]} known the table in place
+ * @returns {{ stops: Stop[], unmatched: string[] }}
+ */
+export function keepKeys(stops, rows, known) {
+  const table = new Map(stops.map((stop) => [stop[0], stop]));
+  const keys = new Set(known.map(([key]) => key));
+  const rowOf = new Map(rows.map((row) => [row.stop_id, row]));
+  const unmatched = [];
+  for (const old of known) {
+    const [key, , , , oldIds] = old;
+    let stop = table.get(key);
+    if (!stop) {
+      // The same stop behind another code: the key in place wins.
+      const renamed = stops.filter((other) => !keys.has(other[0]) && sameStop(old, other));
+      if (renamed.length === 1) {
+        stop = [key, ...renamed[0].slice(1)];
+        table.delete(renamed[0][0]);
+      }
+    }
+    if (!stop || !sameStop(old, stop)) {
+      table.set(key, old);
+      unmatched.push(key);
+      continue;
+    }
+    // A code that stood for a whole station still does, when the new GTFS gives
+    // each quay a code of its own.
+    const parent = rowOf.get(stop[4][0])?.parent_station;
+    if (parent) {
+      const quays = rows.filter(
+        (row) => row.parent_station === parent && ['', '0'].includes(row.location_type ?? ''),
+      );
+      const others = quays.map((row) => row.stop_id).filter((id) => !stop[4].includes(id));
+      if (others.some((id) => oldIds.includes(id))) {
+        stop = stop.with(4, [...stop[4], parent, ...others]);
+      }
+    }
+    table.set(key, stop);
+  }
+  return {
+    stops: [...table.values()].sort((a, b) => a[0].localeCompare(b[0], 'en', { numeric: true })),
+    unmatched,
+  };
+}
+
+/**
  * The route table: route_id → label, plus the short name → label when no
  * route_id takes it. Calgary Transit versions its route_ids ("201-20786",
  * "201-20801" are the Red Line of two service periods) while its real-time
@@ -236,13 +314,20 @@ export function stopsServedOnlyBy(trips, stopTimes, routeIds) {
   return new Set([...inside].filter((stop) => !outside.has(stop)));
 }
 
-async function main() {
-  const { url, stopName } = NETWORK.gtfs;
+/** The archive: a file already downloaded (first argument), else the operator's. */
+async function readArchive(url) {
+  const file = process.argv[2];
+  if (file) return readFileSync(file);
   console.log(`Downloading ${url}…`);
   // The operator's logs should name who downloads its archive.
   const response = await fetch(url, { headers: { 'User-Agent': USER_AGENT } });
   if (!response.ok) throw new Error(`${url} answered HTTP ${response.status}`);
-  const entries = zipEntries(Buffer.from(await response.arrayBuffer()));
+  return Buffer.from(await response.arrayBuffer());
+}
+
+async function main() {
+  const { url, stopName } = NETWORK.gtfs;
+  const entries = zipEntries(await readArchive(url));
   const read = (name) => {
     const entry = entries.get(name);
     if (!entry) throw new Error(`${name} missing from the archive`);
@@ -260,7 +345,11 @@ async function main() {
   // A regional feed (ETS) also lists the stops of its neighbours: only the
   // operator's own are kept.
   const keepStop = NETWORK.gtfs.keepStop ?? (() => true);
-  const stops = buildStops(read('stops.txt').filter(keepStop), stopName, scheduleOnly);
+  const rows = read('stops.txt').filter(keepStop);
+  const known = existsSync('gtfs/stops.json')
+    ? JSON.parse(readFileSync('gtfs/stops.json', 'utf8')).stops
+    : [];
+  const { stops, unmatched } = keepKeys(buildStops(rows, stopName, scheduleOnly), rows, known);
   const routes = buildRoutes(read('routes.txt'));
 
   mkdirSync('gtfs', { recursive: true });
@@ -285,6 +374,9 @@ async function main() {
     `${stops.length} stop codes (${stops.filter((stop) => stop[6]).length} timetable only), ` +
       `${Object.keys(routes).length} routes written to gtfs/`,
   );
+  if (unmatched.length > 0) {
+    console.log(`Kept as they were, not in this GTFS: ${unmatched.join(', ')}`);
+  }
 }
 
 /**

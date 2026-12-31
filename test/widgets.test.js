@@ -117,7 +117,7 @@ test('a scheduled board is grey and marked "~", without asking for a key', async
 });
 
 test('an empty board says so', () => {
-  const content = departuresContent('Arrêt', []);
+  const content = departuresContent('Arrêt', { departures: [], incomplete: null });
   assertValid(content);
   assert.match(content.components[1].text.fr, /Aucun passage/);
 });

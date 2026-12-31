@@ -12,6 +12,14 @@ the notes of the version's GitHub Release.
 
 ### Fixed
 
+- Station du Cégep (6000), Université de Sherbrooke (7000), Carrefour de l'Estrie (8000) and the stops
+  1315 and 1336 (boul. de l'Université / Galt Ouest) were always in error: the STS renumbered them in its
+  timetable. The stop list is up to date (STS timetable until 2027-03-28), with 4 more stops (129, 1840,
+  1841, 1842). Every stop keeps its number: your devices stay as they are.
+- When Transitous does not know one of the platforms of a stop, the departures of the others are
+  shown and the list is said to be incomplete, instead of an error for the whole stop.
+- A stop that Transitous does not know says so in the configuration page. The 10 stops the STS has
+  removed (203, 204, 2132, 2313, 2314, 2315, 2399, 2457, 3006 and 3014) are in that case.
 - "Departure approaching" trigger: it fires once per departure and threshold. It could start a scene
   several times for one bus at a quiet stop, when the timetable also lists the same trip of the next
   days. An outage or a changed configuration does not announce the same bus again.

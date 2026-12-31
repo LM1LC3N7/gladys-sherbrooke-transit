@@ -35,12 +35,13 @@ const DESCRIPTION_MAX_AGE_MS = 24 * 60 * 60_000;
 export class TransitousError extends Error {
   /**
    * @param {string} message
-   * @param {{ userMessage?: { en: string, fr: string } }} [options] what the
-   *   status line tells the user
+   * @param {{ userMessage?: { en: string, fr: string }, status?: number }} [options]
+   *   `userMessage`: what the status line tells the user; `status`: the HTTP status
    */
-  constructor(message, { userMessage } = {}) {
+  constructor(message, { userMessage, status } = {}) {
     super(message);
     this.name = 'TransitousError';
+    this.status = status;
     if (userMessage) this.userMessage = userMessage;
   }
 }
@@ -151,6 +152,24 @@ export function timetableOver(now) {
 /** @type {Map<string, number>} until when (monotonic) an empty board is the night */
 const nightUntil = new Map();
 
+/** The end of a board when Transitous does not know every stop_id of the code. */
+export const PARTIAL_BOARD = {
+  en: 'Incomplete list: Transitous does not know every platform.',
+  fr: 'Liste incomplète : Transitous ne connaît pas tous les quais.',
+};
+
+/** A stop_id Transitous does not know: closed, or numbered anew since this release. */
+const UNKNOWN_AT_TRANSITOUS = {
+  en: 'Transitous does not know this stop: it is closed, or it has a new number that an update of the integration will bring.',
+  fr: 'Transitous ne connaît pas cet arrêt : il est supprimé, ou il a un nouveau numéro qu’une mise à jour de l’intégration apportera.',
+};
+
+/** The other platforms have nothing: whether a bus comes is unknown. */
+const NOTHING_KNOWN = {
+  en: 'Transitous does not know every platform of this stop, and has no departure at the others: the next ones are unknown.',
+  fr: 'Transitous ne connaît pas tous les quais de cet arrêt, et n’a aucun passage aux autres : les prochains sont inconnus.',
+};
+
 /**
  * Check an empty board by a second request at noon of the next service day:
  * departures then, it is the night; none, an error.
@@ -216,7 +235,10 @@ async function getJson(path, pauseKey = path) {
     } else if (response.status >= 500) {
       pauses.fail(pauseKey, retryAfterMs(response));
     }
-    throw new TransitousError(`${what} answered HTTP ${response.status}`);
+    throw new TransitousError(`${what} answered HTTP ${response.status}`, {
+      status: response.status,
+      ...(response.status === 404 ? { userMessage: UNKNOWN_AT_TRANSITOUS } : {}),
+    });
   }
   try {
     const payload = await readBoundedJson(response, TRANSITOUS_MAX_BYTES);
@@ -341,6 +363,51 @@ async function stopTimesAt(id, count, ids, at) {
 }
 
 /**
+ * Each departure once. Transitous answers for the stops around the one asked: two
+ * ids of a code list the same departures. One run at one scheduled time is one
+ * departure; two buses are two runs.
+ * @template {{ run?: string, passage?: string }} T
+ * @param {T[]} departures
+ * @returns {T[]}
+ */
+function eachOnce(departures) {
+  const seen = new Set();
+  return departures.filter(({ run, passage }) => {
+    const key = `${run}|${passage}`;
+    if (run && seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/**
+ * The board of a code covering several stop_ids. One that Transitous does not know
+ * (404: the GTFS numbered it anew) does not hide the others: the board says it is
+ * incomplete. Any other failure is one of the whole stop, read again soon.
+ * @param {{ query: string[] }} stop
+ * @param {number} count
+ * @param {Set<string>} ids
+ * @returns {Promise<{ departures: object[], incomplete: { en: string, fr: string } | null }>}
+ */
+async function readPlatforms(stop, count, ids) {
+  const answers = await Promise.allSettled(stop.query.map((id) => stopTimesAt(id, count, ids)));
+  const failures = answers
+    .filter(({ status }) => status === 'rejected')
+    .map(({ reason }) => reason);
+  const failed = failures.find((reason) => reason.status !== 404);
+  if (failed) throw failed;
+  if (failures.length === answers.length) throw failures[0];
+  const departures = eachOnce(answers.flatMap(({ value }) => value ?? []));
+  if (failures.length === 0) return { departures, incomplete: null };
+  if (departures.length === 0) {
+    throw new TransitousError('No departure at the platforms Transitous knows', {
+      userMessage: NOTHING_KNOWN,
+    });
+  }
+  return { departures, incomplete: PARTIAL_BOARD };
+}
+
+/**
  * The next departures of a stop code, from Transitous: the timetable, and the
  * operator's real time where Transitous has it (`realtime: true`).
  *
@@ -349,8 +416,10 @@ async function stopTimesAt(id, count, ids, at) {
  *
  * @param {string} code the stop code of the sign
  * @param {{ count?: number, now?: number }} [options] `now`: wall clock, ms
- * @returns {Promise<{ route: string, headsign: string, tripId: string, time: number,
- *   realtime: boolean, delaySeconds: number }[]>}
+ * @returns {Promise<{ departures: { route: string, headsign: string, tripId: string,
+ *   time: number, realtime: boolean, delaySeconds: number }[],
+ *   incomplete: { en: string, fr: string } | null }>} `incomplete`: why the list
+ *   may miss departures
  */
 export async function stopTimes(code, { count = 10, now = Date.now() } = {}) {
   const stop = stopByCode(code);
@@ -358,11 +427,11 @@ export async function stopTimes(code, { count = 10, now = Date.now() } = {}) {
     throw new TransitousError(`Stop ${code} is not in the stop table`);
   }
   const ids = new Set(stop.ids);
-  const lists = await Promise.all(stop.query.map((id) => stopTimesAt(id, count, ids)));
-  const departures = lists.flat().sort((a, b) => a.time - b.time);
+  const { departures, incomplete } = await readPlatforms(stop, count, ids);
+  departures.sort((a, b) => a.time - b.time);
   if (departures.length === 0) await checkEmptyBoard(stop, count, ids, now);
   else nightUntil.delete(stop.code);
-  return departures;
+  return { departures, incomplete };
 }
 
 /** @type {Map<string, { at: number, value: object }>} */
@@ -403,7 +472,7 @@ export async function describeStop(code, { now = Date.now() } = {}) {
   if (!stop) return null;
   try {
     // Twenty departures cover every route of all but the busiest stops.
-    const departures = await stopTimes(code, { count: 20, now });
+    const { departures } = await stopTimes(code, { count: 20, now });
     // A route may call in both directions at a terminus or on a loop: keep
     // every direction, in order of appearance.
     const byRoute = new Map();
@@ -455,6 +524,7 @@ export const FILTERED_COUNT = 40;
  *
  * @param {{ id: string, routes: string[] }} stop
  * @param {{ now?: number }} [options]
+ * @returns {Promise<{ departures: object[], incomplete: { en: string, fr: string } | null }>}
  */
 export async function scheduledDepartures(stop, { now = Date.now() } = {}) {
   const nowSeconds = Math.floor(now / 1000);
@@ -462,8 +532,8 @@ export async function scheduledDepartures(stop, { now = Date.now() } = {}) {
   // for more departures, or a route passing every half hour at a busy stop
   // would never make the first ten.
   const count = stop.routes.length > 0 ? FILTERED_COUNT : 10;
-  const departures = await stopTimes(stop.id, { count, now });
-  return departures
+  const board = await stopTimes(stop.id, { count, now });
+  const departures = board.departures
     .filter((departure) => departure.time >= nowSeconds - 30)
     .filter(
       (departure) =>
@@ -481,4 +551,11 @@ export async function scheduledDepartures(stop, { now = Date.now() } = {}) {
       delaySeconds: departure.delaySeconds,
       realtime: departure.realtime,
     }));
+  // Nothing left of an incomplete list: "no departure" is not known.
+  if (departures.length === 0 && board.incomplete) {
+    throw new TransitousError('No departure at the platforms Transitous knows', {
+      userMessage: NOTHING_KNOWN,
+    });
+  }
+  return { departures, incomplete: board.incomplete };
 }

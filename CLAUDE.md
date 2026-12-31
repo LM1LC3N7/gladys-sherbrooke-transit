@@ -108,7 +108,9 @@ cards.
 - **Stop codes**: the number on the STS sign equals the GTFS `stop_id`
   (checked on the static GTFS of 2026-12-08: 1,464 codes; the stations,
   "Station du Cégep" 6000, "Université de Sherbrooke" 7000, "Carrefour de
-  l'Estrie" 8000, group their bays; two codes have `_merged_` ids).
+  l'Estrie" 8000, group their bays). The other ids of a station and the
+  `_merged_` ones change from one GTFS to the next: ask by the code, and update
+  the table with each GTFS (`update-stops` keeps the keys in place).
 - **Routes**: `route_id` equals the short name (`7`, `X800`).
 - **Real time**: `gtfs.sts.qc.ca:8443/gtfsrt/tripUpdates.pb` and
   `vehiclePositions.pb` answer 15-byte feeds (header only, timestamp of

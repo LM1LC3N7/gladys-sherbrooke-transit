@@ -106,6 +106,10 @@ departures then, it is the night (or the weekend of a weekday route) and the
 stop reads "no departure"; empty too, the departures are unknown, not "no
 departure".
 
+When Transitous does not know one of the platforms of the stop, the summary ends
+with "(incomplete list)": the departures of the other platforms are right, some
+may be missing.
+
 ## Scenes
 
 **Trigger:** **Departure approaching**: a departure is less than 1, 2, 3, 5,

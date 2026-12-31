@@ -27,7 +27,9 @@ export const NETWORK = {
    */
   gtfs: {
     url: `${FEEDS}/gtfs/client/GTFS_clients.zip`,
-    stopName: (row) => row.stop_name,
+    // The quays of a station share its name: "Station du Cégep - Quai A".
+    stopName: (row) =>
+      row.platform_code ? `${row.stop_name} - Quai ${row.platform_code}` : row.stop_name,
   },
 
   /** Transitous ids are the GTFS ids behind this prefix: `ca-qc-STS-Sherbrooke_5100`. */

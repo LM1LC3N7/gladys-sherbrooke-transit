@@ -63,7 +63,7 @@ test('the departures: route labels from the table, other bays and termini droppe
       { minutes: 11, routeId: 'new', shortName: '0R5', headsign: 'Hastings', realTime: true },
     ]),
   });
-  const departures = await stopTimes('5100');
+  const { departures } = await stopTimes('5100');
   assert.deepEqual(
     departures.map(({ route, headsign, delaySeconds, realtime }) => [
       route,
@@ -95,7 +95,7 @@ test('scheduled departures have the shape of the real-time board', async () => {
       { minutes: 2 },
     ]),
   });
-  const board = await scheduledDepartures({ id: '5100', routes: [] }, { now: NOW });
+  const { departures: board } = await scheduledDepartures({ id: '5100', routes: [] }, { now: NOW });
   assert.deepEqual(
     board.map(({ route, minutes, realtime, headsign }) => [route, minutes, realtime, headsign]),
     [
@@ -103,7 +103,10 @@ test('scheduled departures have the shape of the real-time board', async () => {
       ['7', 4, false, 'Université de Sherbrooke'],
     ],
   );
-  const filtered = await scheduledDepartures({ id: '5100', routes: ['7'] }, { now: NOW });
+  const { departures: filtered } = await scheduledDepartures(
+    { id: '5100', routes: ['7'] },
+    { now: NOW },
+  );
   assert.deepEqual(
     filtered.map((departure) => departure.route),
     ['7'],

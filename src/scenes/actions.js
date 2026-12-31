@@ -8,7 +8,8 @@
 // last poll (up to an interval old) would answer a question nobody asked.
 //
 // Throwing fails this action only: the scene logs it and continues. An empty
-// board is not a failure, it is an answer (count = 0).
+// board is not a failure, it is an answer (count = 0), unless the list may miss
+// departures: then it is not known, and the action fails.
 // -----------------------------------------------------------------------------
 
 import { findSelectedBlueprint, linesBlueprint } from '../devices/index.js';
@@ -40,18 +41,23 @@ const RAW_SCENE_ACTIONS = {
     } catch (err) {
       rethrowReadable(err);
     }
-    const all = await blueprint.read(config);
-    recordReading(blueprint.key, all);
+    const board = await blueprint.read(config);
+    recordReading(blueprint.key, board);
     const route = normalizeRoute(fields.route);
     const departures = route
-      ? all.filter((departure) => normalizeRoute(departure.route) === route)
-      : all;
+      ? board.departures.filter((departure) => normalizeRoute(departure.route) === route)
+      : board.departures;
+    if (departures.length === 0 && board.incomplete) throw new Error(board.incomplete.en);
     const [next, following] = departures;
     return {
       route: next?.route ?? '',
       minutes: next?.minutes ?? null,
       following_minutes: following?.minutes ?? null,
-      summary: formatSummary(departures.slice(0, config.max_departures), config.language),
+      summary: formatSummary(
+        departures.slice(0, config.max_departures),
+        config.language,
+        board.incomplete,
+      ),
       count: departures.length,
     };
   },

@@ -181,15 +181,15 @@ test('an empty board is the night when Transitous has departures at noon the nex
       return motis(time === null ? [] : probeAnswer).route(href);
     },
   });
-  assert.deepEqual(await stopTimes('5100', { now }), []);
+  assert.deepEqual((await stopTimes('5100', { now })).departures, []);
   assert.deepEqual(requests, [null, '2026-12-16T17:00:00Z'], 'noon local of the next service day');
   // Believed for a while: no probe on every read of the night.
   advance(NIGHT_BELIEVED_MS - 1);
-  assert.deepEqual(await stopTimes('5100', { now }), []);
+  assert.deepEqual((await stopTimes('5100', { now })).departures, []);
   assert.equal(requests.length, 3);
   // Then checked again.
   advance(1);
-  assert.deepEqual(await stopTimes('5100', { now }), []);
+  assert.deepEqual((await stopTimes('5100', { now })).departures, []);
   assert.equal(requests.length, 5);
   // An empty probe now: the departures are unknown, not "no departure".
   probeAnswer = [];
@@ -213,12 +213,12 @@ test('a departure on the board ends the belief: the next empty board is probed a
       return motis(time === null ? board : [local(16, 12)], { clock: () => now }).route(href);
     },
   });
-  assert.deepEqual(await stopTimes('5100', { now }), []);
+  assert.deepEqual((await stopTimes('5100', { now })).departures, []);
   assert.equal(requests.length, 2);
   board = [now + 60_000];
-  assert.equal((await stopTimes('5100', { now })).length, 1);
+  assert.equal((await stopTimes('5100', { now })).departures.length, 1);
   board = [];
-  assert.deepEqual(await stopTimes('5100', { now }), []);
+  assert.deepEqual((await stopTimes('5100', { now })).departures, []);
   assert.equal(requests.length, 5, 'probed again after a departure');
 });
 
@@ -228,7 +228,7 @@ test('no date in the code decides: a night after the shipped calendar end stays 
   const now = local(22, 2);
   const fake = motis([local(22, 6), local(22, 12, 20)], { clock: () => now, horizonMs: 3_600_000 });
   stubFetch({ '/v5/stoptimes': fake.route });
-  assert.deepEqual(await stopTimes('5100', { now }), []);
+  assert.deepEqual((await stopTimes('5100', { now })).departures, []);
   assert.deepEqual(fake.requests, [null, '2026-12-22T17:00:00Z']);
   // The calendar end is only a hint, in the message of an empty probe.
   clearTransitousCache();
@@ -264,7 +264,7 @@ test('a weekday stop from Friday evening to Monday morning: never an outage (M8)
   // Every 2 minutes would take 2 000 reads; every 20 minutes covers each hour.
   for (; now <= local(14, 8); now += 20 * 60_000) {
     advance(20 * 60_000);
-    const departures = await stopTimes('5100', { now });
+    const { departures } = await stopTimes('5100', { now });
     if (departures.length === 0) empty.push(now);
   }
   // Friday 22:00 was the last bus: with the 48 h horizon the board is empty
@@ -272,7 +272,7 @@ test('a weekday stop from Friday evening to Monday morning: never an outage (M8)
   assert.ok(empty.length >= 20, `${empty.length} empty boards`);
   assert.ok(empty[0] > local(11, 22) && empty.at(-1) < local(12, 6));
   const monday = await stopTimes('5100', { now: local(14, 8) });
-  assert.ok(monday.length > 0);
+  assert.ok(monday.departures.length > 0);
   // Probes: few, never on each read.
   const probes = fake.requests.filter((time) => time !== null);
   assert.ok(probes.length >= 1 && probes.length <= 4, `${probes.length} probes`);

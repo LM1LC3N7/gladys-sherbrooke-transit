@@ -112,6 +112,10 @@ suivant : s'il y en a, c'est la nuit (ou le week-end d'une ligne de semaine) et
 l'arrêt affiche « aucun passage » ; vide aussi, les passages sont inconnus, pas
 « aucun passage ».
 
+Quand Transitous ne connaît pas un des quais de l'arrêt, le résumé finit par
+« (liste incomplète) » : les passages des autres quais sont justes, il peut en
+manquer.
+
 ## Scènes
 
 **Déclencheur :** **Passage imminent** : un passage a lieu dans moins de 1, 2,
